@@ -408,7 +408,25 @@ function getOfflineUSBrandMatches(query) {
 
   return { products: results, hasMore: false, source: "offline" };
 }
+// ─── Fetch with one retry if the server is busy ─────────────────────────
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
+async function fetchWithRetry(url, retries = 1, waitMs = 1500) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const res = await fetch(url);
+      // Only retry server errors (500+), e.g. 503 "Service Unavailable"
+      if (res.status < 500 || attempt === retries) return res;
+      console.warn("Server busy (" + res.status + "), retrying in " + waitMs + " ms...");
+    } catch (e) {
+      if (attempt === retries) throw e;
+      console.warn("Network error, retrying in " + waitMs + " ms...");
+    }
+    await wait(waitMs);
+  }
+}
 async function fetchOFFUSFallback(query, page = 1) {
   const PAGE_SIZE = 50;
   try {
@@ -421,8 +439,8 @@ async function fetchOFFUSFallback(query, page = 1) {
       "&page_size=" + PAGE_SIZE +
       "&fields=product_name,brands,categories_tags,code,ingredients";
 
-    const res = await fetch(url);
-    if (!res.ok) {
+    const res = await fetchWithRetry(url);
+        if (!res.ok) {
       console.warn("OFF search error, using offline US brand list:", res.status);
       return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
     }
