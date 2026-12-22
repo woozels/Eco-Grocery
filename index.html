@@ -14,8 +14,18 @@
       <p>Find the most eco-friendly groceries near you.</p>
     </header>
     <main>
-      <input type="text" id="searchBox" placeholder="Try 'milk', 'beef', 'chocolate'..." />
-      <button id="searchBtn">Search</button>
+      <div id="search-area">
+        <input type="text" id="searchBox" placeholder="Search any food..." />
+        <button id="searchBtn" type="button">Search</button>
+      </div>
+      <div id="results-tabs" class="tabs-bar" style="display: none;">
+        <button id="tab-categories" class="tab-btn active" type="button">
+          Overall Eco-Scores
+        </button>
+        <button id="tab-brands" class="tab-btn" type="button">
+          Specific Brands
+        </button>
+      </div>
       <div id="results"></div>
     </main>
     <script src="data.js"></script>

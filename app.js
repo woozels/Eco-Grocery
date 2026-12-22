@@ -1,90 +1,811 @@
-console.log("app.js is loaded!");
+// ============================================================================
+// Eco-Score Methodology: Non-Relative Smooth Decay Curve + EU PEF 3.1 Weights
+// Hybrid Local (Poore & Nemecek 2018) + USDA Branded Foods + OFF v2 + Offline
+// ============================================================================
 
-const searchBtn = document.getElementById("searchBtn");
-const searchBox = document.getElementById("searchBox");
-const results = document.getElementById("results");
+const STEEPNESS_K = 1.3;
+const USDA_API_KEY = "nmdQPq8fhccrRPLGrRDfwznrTbbGpz9mmrz8BmGC";
 
-// Weights for overall eco score
-const weights = {
-  ghg: 0.35,
-  land: 0.25,
-  biodiversity: 0.15,
-  acidification: 0.10,
-  eutrophication: 0.08,
-  scarcity_water: 0.07
+const METRIC_CONFIG = {
+  ghg: {
+    label: "Carbon Footprint",
+    unit: "kg CO2e",
+    midpoint: 8.0,
+    low: 3.0,
+    high: 15.0,
+    defaultWeight: 40
+  },
+  eutrophication: {
+    label: "Eutrophication",
+    unit: "g PO4eq",
+    midpoint: 10.5,
+    low: 5.0,
+    high: 20.0,
+    defaultWeight: 18
+  },
+  scarcity_water: {
+    label: "Scarcity Water",
+    unit: "L eq",
+    midpoint: 12000.0,
+    low: 6000.0,
+    high: 22477.0,
+    defaultWeight: 16
+  },
+  land_use: {
+    label: "Land Use",
+    unit: "m2 yr",
+    midpoint: 6.5,
+    low: 4.0,
+    high: 11.0,
+    defaultWeight: 15
+  },
+  acidification: {
+    label: "Acidification",
+    unit: "g SO2eq",
+    midpoint: 26.0,
+    low: 15.0,
+    high: 45.0,
+    defaultWeight: 11
+  }
 };
 
-// Thresholds for low/medium/high labels
-const thresholds = {
-  ghg:           { low: 3,    high: 15    },
-  land_use:      { low: 4,    high: 11    },
-  water_use:     { low: 300,  high: 600   },
-  scarcity_water:{ low: 6000, high: 22477 },
-  acidification: { low: 15,   high: 45    },
-  eutrophication:{ low: 5,    high: 20    }
+const CATEGORY_MAP = [
+  { match: ["greek yogurt", "skyr", "chobani", "fage", "oikos", "siggi"], target: "greek yogurt" },
+  { match: ["yogurt", "yoghurt", "kefir", "yoplait", "dannon", "activia"], target: "yogurt (regular)" },
+  { match: ["milk chocolate", "snickers", "reese", "hershey", "kit kat", "twix", "m&m"], target: "milk chocolate candy" },
+  { match: ["candy", "gummy", "gummies", "skittles", "starburst", "sour patch", "lollipop"], target: "sugar candy & gummies" },
+  { match: ["cookie", "cookies", "oreo", "chips ahoy", "biscuit", "brownie", "donut", "muffin"], target: "cookies & baked sweets" },
+  { match: ["dark chocolate", "cocoa", "cacao"], target: "dark chocolate" },
+  { match: ["beef", "steak", "burger", "veal"], target: "beef (beef herd)" },
+  { match: ["lamb", "mutton"], target: "lamb & mutton" },
+  { match: ["pork", "bacon", "ham", "sausage"], target: "pig meat" },
+  { match: ["chicken", "poultry", "turkey"], target: "poultry meat" },
+  { match: ["salmon", "tuna", "cod", "fish", "seafood"], target: "fish (farmed)" },
+  { match: ["shrimp", "prawn", "lobster", "crab"], target: "crustaceans (farmed)" },
+  { match: ["cheese", "cheddar", "mozzarella", "parmesan"], target: "cheese" },
+  { match: ["oat milk", "oat-milk", "oat drink", "oatly"], target: "oatmeal" },
+  { match: ["soy milk", "soymilk", "soy-milk", "soy drink"], target: "soy milk" },
+  { match: ["almond milk", "almond-milk", "almond drink", "almonds"], target: "nuts" },
+  { match: ["peanut butter", "almond butter", "nut butter"], target: "nuts" },
+  { match: ["milk", "cream", "butter", "dairy"], target: "milk" },
+  { match: ["egg", "eggs"], target: "eggs" },
+  { match: ["tofu", "tempeh", "edamame"], target: "tofu" },
+  { match: ["lentil", "chickpea", "bean", "hummus", "pulse"], target: "other pulses" },
+  { match: ["peanut", "nut", "walnut", "cashew", "pistachio"], target: "nuts" },
+  { match: ["rice", "risotto"], target: "rice" },
+  { match: ["oat", "granola", "muesli", "porridge"], target: "oatmeal" },
+  { match: ["bread", "pasta", "cereal", "wheat", "flour", "cracker"], target: "wheat & rye" },
+  { match: ["potato", "fries", "chips"], target: "potatoes" },
+  { match: ["tomato", "ketchup", "marinara"], target: "tomatoes" },
+  { match: ["apple"], target: "apples" },
+  { match: ["banana"], target: "bananas" },
+  { match: ["berry", "berries", "strawberry", "blueberry", "grape"], target: "berries & grapes" },
+  { match: ["orange", "lemon", "lime", "citrus"], target: "citrus fruit" },
+  { match: ["coffee", "espresso"], target: "coffee" },
+  { match: ["chocolate", "cocoa", "cacao"], target: "dark chocolate" },
+  { match: ["olive oil"], target: "olive oil" },
+  { match: ["soybean oil", "vegetable oil", "canola", "sunflower oil"], target: "rapeseed oil" }
+];
+// Which data.js food each Open Food Facts ingredient counts as.
+// Keys are OFF ingredient ids; values are names exactly as they appear in data.js.
+// These are judgement calls - list them on the About page.
+const INGREDIENT_MAP = {
+  "en:water":                     "ZERO",          // counted as no impact
+  "en:flour":                     "Bread, Pasta & Wheat",
+  "en:wheat-flour":               "Bread, Pasta & Wheat",
+  "en:sugar":                     "Cane Sugar",
+  "en:cane-sugar":                "Cane Sugar",
+  "en:beet-sugar":                "Beet Sugar",
+  "en:palm":                      "Palm Oil",
+  "en:palm-oil":                  "Palm Oil",
+  "en:canola-oil":                "Rapeseed / Canola Oil",
+  "en:rapeseed-oil":              "Rapeseed / Canola Oil",
+  "en:sunflower-oil":             "Sunflower Oil",
+  "en:soybean-oil":               "Soybean Oil",
+  "en:olive-oil":                 "Olive Oil",
+  "en:cocoa":                     "Dark Chocolate",
+  "en:high-fructose-corn-syrup":  "Corn / Maize",
+  "en:corn-syrup":                "Corn / Maize",
+  "en:oat":                       "Oat Milk / Oats",
+  "en:oat-flakes":                "Oat Milk / Oats",
+  "en:rice":                      "Rice",
+  "en:milk":                      "Milk (Cow's)",
+  "en:skimmed-milk":              "Milk (Cow's)",
+  "en:whole-milk":                "Milk (Cow's)",
+  "en:peanuts":                   "Peanuts",
+  "en:almonds":                   "Nuts",
+  "en:tomato":                    "Tomatoes",
+  "en:potato":                    "Potatoes",
+  "en:egg":                       "Eggs",
+  "en:beef":                      "Beef (beef herd)",
+  "en:chicken":                   "Chicken & Turkey",
+  "en:pork":                      "Pork",
+  "en:cheese":                    "Cheese"
 };
+// ─── Ingredient-based impact (method of Clark et al. 2022, simplified) ───
+// Judgement call: we only trust the result if we recognise at least this
+// much of the product. Otherwise we fall back to the category baseline.
+const MIN_KNOWN_PERCENT = 80;
 
-function getLabel(value, metric) {
-  if (value === null) return "N/A";
-  const t = thresholds[metric];
-  if (value < t.low) return "Low";
-  if (value < t.high) return "Medium";
-  return "High";
-}
+function impactFromIngredients(ingredients) {
+  if (!Array.isArray(ingredients) || ingredients.length === 0) return null;
 
-function getLabelColor(label) {
-  if (label === "Low") return "#2d6a4f";
-  if (label === "Medium") return "#e9a800";
-  if (label === "High") return "#c1121f";
-  return "#888";
-}
+  const metricKeys = Object.keys(METRIC_CONFIG);
+  const totals = {};
+  for (const key of metricKeys) totals[key] = 0;
 
-searchBtn.addEventListener("click", function() {
-  const query = searchBox.value.toLowerCase();
-  const matches = foodData.filter(function(food) {
-    return food.keywords.some(function(keyword) {
-      return keyword.includes(query);
-    });
-  });
-  displayResults(matches);
-});
+  let knownPercent = 0;
+  const parts = [];
 
-function displayResults(matches) {
-  if (matches.length === 0) {
-    results.innerHTML = "<p>No results found. Try another search!</p>";
-    return;
+  // Top level only: nested ingredients are parts of their parent.
+  for (const ing of ingredients) {
+    const pct = ing.percent_estimate;
+    if (typeof pct !== "number" || pct <= 0) continue;
+
+    const target = INGREDIENT_MAP[ing.id];
+    if (!target) continue; // unknown ingredient
+
+    if (target === "ZERO") {
+      knownPercent += pct;
+      parts.push({ text: ing.text, percent: pct, food: "no impact" });
+      continue;
+    }
+
+    const food = foodData.find((f) => f.name === target);
+    if (!food) continue;
+
+    for (const key of metricKeys) {
+      totals[key] += (pct / 100) * food[key];
+    }
+    knownPercent += pct;
+    parts.push({ text: ing.text, percent: pct, food: food.name });
   }
 
-  let html = "<h2>Results</h2>";
+  if (knownPercent < MIN_KNOWN_PERCENT) return null;
 
-  matches.forEach(function(food) {
-    const ghgLabel = getLabel(food.ghg, "ghg");
-    const landLabel = getLabel(food.land_use, "land_use");
-    const waterLabel = getLabel(food.water_use, "water_use");
+  // Scale up so the known ingredients stand for 100% of the product.
+  for (const key of metricKeys) {
+    totals[key] = totals[key] * (100 / knownPercent);
+  }
 
-    html += `
-      <div class="result-card">
-        <h3>${food.name}</h3>
-        <div class="metrics">
-          <div class="metric">
-            <span>CO2e</span>
-            <span style="color:${getLabelColor(ghgLabel)}">${ghgLabel}</span>
-            <span>${food.ghg !== null ? food.ghg + " kg" : "N/A"}</span>
-          </div>
-          <div class="metric">
-            <span>Land Use</span>
-            <span style="color:${getLabelColor(landLabel)}">${landLabel}</span>
-            <span>${food.land_use !== null ? food.land_use + " m²" : "N/A"}</span>
-          </div>
-          <div class="metric">
-            <span>Water Use</span>
-            <span style="color:${getLabelColor(waterLabel)}">${waterLabel}</span>
-            <span>${food.water_use !== null ? food.water_use + " L" : "N/A"}</span>
-          </div>
-        </div>
-      </div>
-    `;
+  totals.knownPercent = knownPercent;
+  totals.parts = parts;
+  return totals;
+}
+const OFFLINE_US_BRANDS = [
+  { name: "Chobani Nonfat Greek Yogurt", brand: "Chobani", keywords: ["yogurt", "greek yogurt", "dairy", "chobani"] },
+  { name: "Fage Total 0% Greek Yogurt", brand: "Fage", keywords: ["yogurt", "greek yogurt", "dairy", "fage"] },
+  { name: "Oikos Triple Zero Greek Yogurt", brand: "Oikos", keywords: ["yogurt", "greek yogurt", "dairy", "oikos"] },
+  { name: "Yoplait Original Strawberry Yogurt", brand: "Yoplait", keywords: ["yogurt", "dairy", "yoplait"] },
+  { name: "Horizon Organic Whole Milk", brand: "Horizon Organic", keywords: ["milk", "dairy", "horizon"] },
+  { name: "Organic Valley 2% Milk", brand: "Organic Valley", keywords: ["milk", "dairy", "organic valley"] },
+  { name: "Fairlife Ultra-Filtered Milk", brand: "Fairlife", keywords: ["milk", "dairy", "fairlife"] },
+  { name: "Oatly Oatmilk Original", brand: "Oatly", keywords: ["oat milk", "milk", "oat", "oatly"] },
+  { name: "Silk Unsweetened Soymilk", brand: "Silk", keywords: ["soy milk", "milk", "soy", "silk"] },
+  { name: "Califia Farms Almondmilk", brand: "Califia Farms", keywords: ["almond milk", "milk", "almond", "califia"] },
+  { name: "Tillamook Sharp Cheddar Cheese", brand: "Tillamook", keywords: ["cheese", "cheddar", "dairy", "tillamook"] },
+  { name: "Sargento Shredded Mozzarella", brand: "Sargento", keywords: ["cheese", "mozzarella", "dairy", "sargento"] },
+  { name: "Vital Farms Pasture-Raised Eggs", brand: "Vital Farms", keywords: ["egg", "eggs", "vital farms"] },
+  { name: "Perdue Harvestland Chicken Breast", brand: "Perdue", keywords: ["chicken", "poultry", "meat", "perdue"] },
+  { name: "Laura's Lean Ground Beef", brand: "Laura's Lean", keywords: ["beef", "burger", "steak", "meat"] },
+  { name: "Applegate Natural Uncured Bacon", brand: "Applegate", keywords: ["pork", "bacon", "meat", "applegate"] },
+  { name: "Nasoya Extra Firm Organic Tofu", brand: "Nasoya", keywords: ["tofu", "soy", "plant", "nasoya"] },
+  { name: "Dave's Killer Bread 21 Whole Grains", brand: "Dave's Killer Bread", keywords: ["bread", "wheat", "grain"] },
+  { name: "Barilla Classic Spaghetti", brand: "Barilla", keywords: ["pasta", "wheat", "grain", "barilla"] },
+  { name: "Quaker Old Fashioned Oats", brand: "Quaker", keywords: ["oat", "oatmeal", "cereal", "quaker"] },
+  { name: "Oreo Chocolate Sandwich Cookies", brand: "Oreo", keywords: ["cookie", "cookies", "chocolate", "oreo"] },
+  { name: "Hershey's Milk Chocolate Bar", brand: "Hershey's", keywords: ["chocolate", "milk chocolate", "candy", "hershey"] },
+  { name: "Lindt Excellence 70% Dark Chocolate", brand: "Lindt", keywords: ["chocolate", "dark chocolate", "cocoa", "lindt"] },
+  { name: "Starbucks Pike Place Coffee", brand: "Starbucks", keywords: ["coffee", "espresso", "starbucks"] }
+];
+
+let activeWeights = loadWeights();
+
+function loadWeights() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("ecoscore_weights"));
+    if (saved && Object.keys(METRIC_CONFIG).every((k) => typeof saved[k] === "number")) {
+      return saved;
+    }
+  } catch (e) {
+    // Fallback to defaults
+  }
+  const defaults = {};
+  for (const key of Object.keys(METRIC_CONFIG)) {
+    defaults[key] = METRIC_CONFIG[key].defaultWeight;
+  }
+  return defaults;
+}
+
+function scoreMetric(value, metricKey) {
+  if (value === null || value === undefined || value <= 0) return 100;
+   const { low, high } = METRIC_CONFIG[metricKey];
+  const M = Math.sqrt(low * high);                          // midpoint: scores 50
+  const k = (2 * Math.log(7 / 3)) / Math.log(high / low);   // steepness: low -> 70, high -> 30
+  return 100 / (1 + Math.pow(value / M, k));
+}
+
+
+function calculateFoodScore(food) {
+  const metricKeys = Object.keys(METRIC_CONFIG);
+  const weightSum = metricKeys.reduce((sum, key) => sum + activeWeights[key], 0);
+  if (weightSum <= 0) return { total: 0, rawTotal: 0, subScores: {} };
+
+  let weightedTotal = 0;
+  const subScores = {};
+
+  for (const key of metricKeys) {
+    const sub = scoreMetric(food[key], key);
+    subScores[key] = Math.round(sub);
+    weightedTotal += sub * (activeWeights[key] / weightSum);
+  }
+
+  return {
+    total: Math.round(weightedTotal),
+    rawTotal: weightedTotal,
+    subScores
+  };
+}
+
+function getScoreColor(score) {
+  if (score >= 70) return "#2e7d32";
+  if (score >= 30) return "#c77c14";
+  return "#b71c1c";
+}
+
+function getImpactInfo(value, metricKey) {
+  const { low, high } = METRIC_CONFIG[metricKey];
+  if (value <= low) return { label: "Low", color: "#4caf50" };
+  if (value <= high) return { label: "Med", color: "#ff9800" };
+  return { label: "High", color: "#f44336" };
+}
+
+function formatValue(num) {
+  if (num >= 1000) return Math.round(num).toLocaleString();
+  if (num >= 10) return num.toFixed(1);
+  return num.toFixed(2);
+}
+
+function escapeHTML(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function findBaselineForProduct(product) {
+  if (typeof foodData === "undefined" || !foodData.length) return null;
+
+  const tags = (product.categories_tags || []).join(" ").toLowerCase();
+  const nameText = ((product.product_name || "") + " " + (product.brands || "")).toLowerCase();
+  const combined = nameText + " " + tags;
+
+  for (const rule of CATEGORY_MAP) {
+    if (rule.match.some((kw) => combined.includes(kw))) {
+    const found = foodData.find((f) => f.name.toLowerCase().includes(rule.target) || f.category.toLowerCase().includes(rule.target));
+      if (found) return found;
+    }
+  }
+
+  for (const food of foodData) {
+    const fname = food.name.toLowerCase();
+    if (combined.includes(fname)) return food;
+  }
+
+  return null;
+}
+
+function buildBrandSummary(items) {
+  const brandItems = items.filter((r) => r.isBrandMatch);
+  if (brandItems.length < 2) return null;
+
+  const avgScore = Math.round(
+    brandItems.reduce((sum, r) => sum + r.scoring.rawTotal, 0) / brandItems.length
+  );
+  return {
+    brandName: brandItems[0].brand,
+    averageScore: avgScore,
+    productCount: brandItems.length
+  };
+}
+
+function buildCardHTML(item) {
+  const { total } = item.scoring;
+  const circleColor = getScoreColor(total);
+
+  const metricsHTML = Object.keys(METRIC_CONFIG)
+    .map((key) => {
+      const cfg = METRIC_CONFIG[key];
+      const rawVal = item[key];
+      const impact = getImpactInfo(rawVal, key);
+      return (
+        '<div class="metric">' +
+          '<span class="metric-name">' + cfg.label + '</span>' +
+          '<span class="metric-value">' + formatValue(rawVal) + ' ' + cfg.unit + '</span>' +
+          '<span class="metric-label" style="color: ' + impact.color + ';">' + impact.label + '</span>' +
+        '</div>'
+      );
+    })
+    .join("");
+
+  const noteHTML = item.baselineName
+    ? '<div class="baseline-note">Baseline: ' + escapeHTML(item.baselineName) + '</div>'
+    : "";
+
+  // 1. Core categories get NO image at all.
+  // 2. Specific brands try Brandfetch. If it fails (onerror), it hides completely instead of showing a broken box.
+  let thumbHTML = "";
+  if (item.brand && item.brand !== "Core Food Category") {
+    const cleanBrandQuery = encodeURIComponent(item.brand.replace(/['’]/g, ""));
+    thumbHTML = '<img class="product-thumb" src="https://cdn.brandfetch.io/' + cleanBrandQuery + '.com/w/400/h/400" onerror="this.style.display=\'none\'" alt="" loading="lazy" style="width: 48px; height: 48px; min-width: 48px; object-fit: contain; border-radius: 8px; margin-right: 15px; background: #fff; padding: 2px;" />';
+  }
+
+  const brandHTML = item.brand && item.brand !== "Core Food Category"
+    ? '<span class="brand-subtitle">' + escapeHTML(item.brand) + '</span>'
+    : "";
+
+  return (
+    '<div class="result-card">' +
+      '<div class="card-top">' +
+        '<div class="product-info">' +
+          thumbHTML +
+          '<div class="product-text">' +
+            '<h3>' + escapeHTML(item.name) + '</h3>' +
+            brandHTML +
+          '</div>' +
+        '</div>' +
+        '<div class="score-area">' +
+          '<div class="score-circle" style="background-color: ' + circleColor + ';">' +
+            '<span class="score-number">' + total + '</span>' +
+            '<span class="score-label">/ 100</span>' +
+          '</div>' +
+          '<div class="info-wrapper">' +
+            '<button class="info-btn" type="button" onclick="toggleMetrics(this)">i</button>' +
+            '<div class="metrics-panel">' +
+              noteHTML +
+              metricsHTML +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+function getOfflineUSBrandMatches(query) {
+  const qLower = query.trim().toLowerCase();
+  const matches = OFFLINE_US_BRANDS.filter(
+    (item) =>
+      item.name.toLowerCase().includes(qLower) ||
+      item.brand.toLowerCase().includes(qLower) ||
+      item.keywords.some((kw) => kw.includes(qLower) || qLower.includes(kw))
+  );
+
+  const results = [];
+  for (const item of matches) {
+    const baseline = findBaselineForProduct({
+      product_name: item.name,
+      brands: item.brand,
+      categories_tags: item.keywords
+    });
+    if (!baseline) continue;
+
+    const scoredItem = {
+      name: item.name,
+      brand: item.brand + " (Offline Snapshot)",
+      baselineName: baseline.name,
+      isBrandMatch: item.brand.toLowerCase().includes(qLower),
+      ghg: baseline.ghg,
+      eutrophication: baseline.eutrophication,
+      scarcity_water: baseline.scarcity_water,
+      land_use: baseline.land_use,
+      acidification: baseline.acidification
+    };
+    scoredItem.scoring = calculateFoodScore(scoredItem);
+    results.push(scoredItem);
+  }
+
+  return { products: results, hasMore: false, source: "offline" };
+}
+
+async function fetchOFFUSFallback(query, page = 1) {
+  const PAGE_SIZE = 50;
+  try {
+    const qLower = query.trim().toLowerCase();
+    const url =
+      "https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&json=1" +
+      "&search_terms=" + encodeURIComponent(query) +
+      "&tagtype_0=countries&tag_contains_0=contains&tag_0=united-states" +
+      "&page=" + page +
+      "&page_size=" + PAGE_SIZE +
+      "&fields=product_name,brands,categories_tags,code,ingredients";
+
+    const res = await fetch(url);
+    if (!res.ok) {
+      console.warn("OFF search error, using offline US brand list:", res.status);
+      return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
+    }
+
+    const data = await res.json();
+    const items = data.products || [];
+
+    const seen = new Set();
+    const results = [];
+    let fromIngredients = 0;
+    let fromCategory = 0;
+
+    for (const p of items) {
+      // Rough rule: US/Canada barcodes are 12 digits, or 13 digits starting with 0
+      const code = String(p.code || "");
+      if (!(code.length === 12 || (code.length === 13 && code.startsWith("0")))) continue;
+
+      const name = (p.product_name || "").trim();
+      const brand = (p.brands || "").split(",")[0].trim();
+      if (!name) continue;
+
+      const key = (brand + "|" + name).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const matchesQuery =
+        name.toLowerCase().includes(qLower) ||
+        brand.toLowerCase().includes(qLower);
+      if (!matchesQuery) continue;
+
+      // 1st choice: estimate from the ingredient list. 2nd choice: category average.
+      const recipe = impactFromIngredients(p.ingredients);
+      const baseline = recipe ? null : findBaselineForProduct(p);
+      if (!recipe && !baseline) continue;
+      const source = recipe || baseline;
+
+      if (recipe) fromIngredients++;
+      else fromCategory++;
+
+      const scoredItem = {
+        name,
+        brand: brand || "US Brand",
+        method: recipe ? "ingredients" : "category",
+        knownPercent: recipe ? recipe.knownPercent : null,
+        baselineName: baseline ? baseline.name : null,
+        isBrandMatch: brand.toLowerCase().includes(qLower),
+        ghg: source.ghg,
+        eutrophication: source.eutrophication,
+        scarcity_water: source.scarcity_water,
+        land_use: source.land_use,
+        acidification: source.acidification
+      };
+      scoredItem.scoring = calculateFoodScore(scoredItem);
+      results.push(scoredItem);
+    }
+
+    console.log(
+      "OFF page " + page + ": " + items.length + " products received, " +
+      fromIngredients + " scored from ingredients, " +
+      fromCategory + " used the category average"
+    );
+
+    if (results.length === 0 && page === 1) {
+      return getOfflineUSBrandMatches(query);
+    }
+
+    return {
+      products: results,
+      hasMore: items.length === PAGE_SIZE,
+      source: "off"
+    };
+  } catch (e) {
+    console.warn("OFF search failed, using offline US brand list:", e);
+    return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
+  }
+}
+async function fetchUSDBrandedProducts(query, page = 1) {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const qLower = query.trim().toLowerCase();
+    const url =
+      "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" +
+      encodeURIComponent(USDA_API_KEY) +
+      "&query=" +
+      encodeURIComponent(query) +
+      "&dataType=Branded&pageSize=200&pageNumber=" + page;
+
+    const response = await fetch(url, { signal: controller.signal });
+    clearTimeout(timeoutId);
+
+    if (!response.ok) {
+      const errText = await response.text();
+      console.warn("USDA API error, using OFF US fallback:", response.status, errText);
+      return await fetchOFFUSFallback(query, page);
+    }
+
+    const data = await response.json();
+    const foods = data.foods || [];
+    console.log("USDA raw foods (page " + page + "):", foods.length);
+
+    const seenTitles = new Set();
+    const candidates = [];
+
+    for (const item of foods) {
+      if (item.marketCountry && !item.marketCountry.toLowerCase().includes("united states")) continue;
+
+      const rawName = (item.description || "").trim();
+      const brand = (item.brandName || item.brandOwner || "").trim();
+      if (!rawName) continue;
+
+      const cleanName = rawName
+        .toLowerCase()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      const cleanBrand = brand
+        .toLowerCase()
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+      const dedupeKey = (cleanBrand + "|" + cleanName).toLowerCase();
+      if (seenTitles.has(dedupeKey)) continue;
+      seenTitles.add(dedupeKey);
+
+      const baseline = findBaselineForProduct({
+        product_name: cleanName,
+        brands: cleanBrand,
+        categories_tags: [item.foodCategory || ""]
+      });
+      if (!baseline) continue;
+
+      const matchesQuery =
+        cleanName.toLowerCase().includes(qLower) ||
+        cleanBrand.toLowerCase().includes(qLower);
+      if (!matchesQuery) continue;
+
+      const isBrandMatch =
+        cleanBrand.toLowerCase().includes(qLower) ||
+        (item.brandOwner || "").toLowerCase().includes(qLower);
+
+      candidates.push({
+        name: cleanName,
+        brand: cleanBrand || "US Brand",
+        isBrandMatch,
+        baseline
+      });
+    }
+
+    if (candidates.length === 0 && page === 1) {
+      return await fetchOFFUSFallback(query, page);
+    }
+
+    candidates.sort((a, b) => Number(b.isBrandMatch) - Number(a.isBrandMatch));
+
+    // Calculate score immediately without waiting for images
+    const results = candidates.map((c) => {
+      const scoredItem = {
+        name: c.name,
+        brand: c.brand,
+        baselineName: c.baseline.name,
+        isBrandMatch: c.isBrandMatch,
+        ghg: c.baseline.ghg,
+        eutrophication: c.baseline.eutrophication,
+        scarcity_water: c.baseline.scarcity_water,
+        land_use: c.baseline.land_use,
+        acidification: c.baseline.acidification
+      };
+      scoredItem.scoring = calculateFoodScore(scoredItem);
+      return scoredItem;
+    });
+
+    const totalPages = data.totalPages || 1;
+    return {
+      products: results,
+      hasMore: page < totalPages,
+      source: "usda"
+    };
+  } catch (err) {
+    clearTimeout(timeoutId);
+    console.warn("USDA fetch failed, using OFF US fallback:", err);
+    return await fetchOFFUSFallback(query, page);
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const searchBox = document.getElementById("searchBox");
+  const searchBtn = document.getElementById("searchBtn");
+  const resultsContainer = document.getElementById("results");
+  const tabsBar = document.getElementById("results-tabs");
+  const tabCategories = document.getElementById("tab-categories");
+  const tabBrands = document.getElementById("tab-brands");
+
+  const setActiveTab = (tabName) => {
+    const catPanel = document.getElementById("categories-panel");
+    const brandPanel = document.getElementById("brand-results-section");
+    if (!tabCategories || !tabBrands) return;
+
+    const showCategories = tabName === "categories";
+    tabCategories.classList.toggle("active", showCategories);
+    tabBrands.classList.toggle("active", !showCategories);
+
+    if (catPanel) catPanel.classList.toggle("active", showCategories);
+    if (brandPanel) brandPanel.classList.toggle("active", !showCategories);
+  };
+
+  if (tabCategories) {
+    tabCategories.addEventListener("click", () => setActiveTab("categories"));
+  }
+  if (tabBrands) {
+    tabBrands.addEventListener("click", () => setActiveTab("brands"));
+  }
+
+  if (resultsContainer && typeof foodData !== "undefined") {
+    let activeSearchId = 0;
+    let currentQuery = "";
+    let currentPage = 1;
+    let allBrandMatches = [];
+    let brandKeys = new Set();
+    let hasMoreBrands = false;
+
+    const renderBrandsPanel = () => {
+      const brandSection = document.getElementById("brand-results-section");
+      if (tabBrands) tabBrands.textContent = "Specific Brands (" + allBrandMatches.length + ")";
+      if (!brandSection) return;
+
+      if (allBrandMatches.length === 0) {
+        brandSection.innerHTML =
+          '<p style="text-align:center; opacity:0.75;">No US branded products found for "' +
+          escapeHTML(currentQuery) +
+          '".</p>';
+        return;
+      }
+
+      const sorted = [...allBrandMatches].sort((a, b) => b.scoring.rawTotal - a.scoring.rawTotal);
+      const brandSummary = buildBrandSummary(sorted);
+
+      let summaryHTML = "";
+      if (brandSummary) {
+        const summaryColor = getScoreColor(brandSummary.averageScore);
+        summaryHTML =
+          '<div class="result-card" style="border: 1px solid #444; margin-bottom: 20px;">' +
+            '<div class="card-top">' +
+              '<div class="product-text">' +
+                '<h3>' + escapeHTML(brandSummary.brandName) + ' (Brand Average)</h3>' +
+                '<span class="brand-subtitle">Based on ' + brandSummary.productCount + ' matched US products</span>' +
+              '</div>' +
+              '<div class="score-circle" style="background-color: ' + summaryColor + ';">' +
+                '<span class="score-number">' + brandSummary.averageScore + '</span>' +
+                '<span class="score-label">/ 100</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      }
+
+      const brandTitle =
+        sorted.length === 1 ? "1 US Branded Product" : sorted.length + " US Branded Products";
+
+      const loadMoreHTML = hasMoreBrands
+        ? '<button id="loadMoreBrandsBtn" class="tab-btn" type="button" style="display:block; margin:20px auto 0;">Load More Brands</button>'
+        : "";
+
+      brandSection.innerHTML =
+        "<h2>" + brandTitle + "</h2>" +
+        summaryHTML +
+        sorted.map(buildCardHTML).join("") +
+        loadMoreHTML;
+
+      const loadMoreBtn = document.getElementById("loadMoreBrandsBtn");
+      if (loadMoreBtn) {
+        loadMoreBtn.addEventListener("click", async () => {
+          const searchId = activeSearchId;
+          loadMoreBtn.disabled = true;
+          loadMoreBtn.textContent = "Loading...";
+          currentPage += 1;
+
+          const { products: moreMatches, hasMore } = await fetchUSDBrandedProducts(currentQuery, currentPage);
+          if (searchId !== activeSearchId) return;
+
+          for (const item of moreMatches) {
+            const key = (item.brand + "|" + item.name).toLowerCase();
+            if (!brandKeys.has(key)) {
+              brandKeys.add(key);
+              allBrandMatches.push(item);
+            }
+          }
+
+          hasMoreBrands = hasMore && moreMatches.length > 0;
+          renderBrandsPanel();
+        });
+      }
+    };
+
+    const runSearch = async () => {
+      const query = (searchBox ? searchBox.value : "").trim().toLowerCase();
+      activeSearchId += 1;
+      const currentId = activeSearchId;
+
+      currentQuery = query;
+      currentPage = 1;
+      allBrandMatches = [];
+      brandKeys = new Set();
+      hasMoreBrands = false;
+
+      if (!query) {
+        resultsContainer.innerHTML = "";
+        if (tabsBar) tabsBar.style.display = "none";
+        return;
+      }
+
+      const localMatches = foodData
+        .filter(
+          (item) =>
+            item.name.toLowerCase().includes(query) ||
+            item.category.toLowerCase().includes(query) ||
+            (item.keywords && item.keywords.some((kw) => kw.toLowerCase().includes(query)))
+        )
+        .map((food) => ({
+          ...food,
+          brand: "Core Food Category",
+          scoring: calculateFoodScore(food)
+        }))
+        .sort((a, b) => b.scoring.rawTotal - a.scoring.rawTotal);
+
+      if (tabsBar) tabsBar.style.display = "flex";
+      if (tabCategories) tabCategories.textContent = "Overall Eco-Scores (" + localMatches.length + ")";
+      if (tabBrands) tabBrands.textContent = "Specific Brands (...)";
+
+      let categoriesHTML = "";
+      if (localMatches.length > 0) {
+        const localTitle =
+          localMatches.length === 1 ? "1 Core Category" : localMatches.length + " Core Categories";
+        categoriesHTML = "<h2>" + localTitle + "</h2>" + localMatches.map(buildCardHTML).join("");
+      } else {
+        categoriesHTML = '<p style="text-align:center; opacity:0.75;">No overall category matches found.</p>';
+      }
+
+      resultsContainer.innerHTML =
+        '<div id="categories-panel" class="tab-panel">' + categoriesHTML + "</div>" +
+        '<div id="brand-results-section" class="tab-panel"><div class="brand-loading">Searching brands...</div></div>';
+
+      setActiveTab(localMatches.length > 0 ? "categories" : "brands");
+
+      const { products: brandMatches, hasMore } = await fetchUSDBrandedProducts(query, 1);
+      if (currentId !== activeSearchId) return;
+
+      for (const item of brandMatches) {
+        const key = (item.brand + "|" + item.name).toLowerCase();
+        if (!brandKeys.has(key)) {
+          brandKeys.add(key);
+          allBrandMatches.push(item);
+        }
+      }
+
+      hasMoreBrands = hasMore;
+      renderBrandsPanel();
+    };
+
+    if (searchBtn) {
+      searchBtn.addEventListener("click", runSearch);
+    }
+    if (searchBox) {
+      searchBox.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") runSearch();
+      });
+    }
+  }
+});
+
+function toggleMetrics(btn) {
+  const wrapper = btn.closest(".info-wrapper");
+  const panel = wrapper ? wrapper.querySelector(".metrics-panel") : null;
+  if (!panel) return;
+
+  document.querySelectorAll(".metrics-panel.visible").forEach((other) => {
+    if (other !== panel) {
+      other.classList.remove("faded-in", "visible");
+    }
   });
 
-  results.innerHTML = html;
+  if (panel.classList.contains("visible")) {
+    panel.classList.remove("faded-in");
+    setTimeout(() => panel.classList.remove("visible"), 300);
+  } else {
+    panel.classList.add("visible");
+    requestAnimationFrame(() => panel.classList.add("faded-in"));
+  }
 }
