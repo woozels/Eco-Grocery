@@ -135,12 +135,14 @@ function impactFromIngredients(ingredients) {
   for (const key of metricKeys) totals[key] = 0;
 
   let knownPercent = 0;
+  let allPercent = 0;
   const parts = [];
 
   // Top level only: nested ingredients are parts of their parent.
   for (const ing of ingredients) {
     const pct = ing.percent_estimate;
     if (typeof pct !== "number" || pct <= 0) continue;
+        allPercent += pct;
 
     const target = INGREDIENT_MAP[ing.id];
     if (!target) continue; // unknown ingredient
@@ -161,15 +163,20 @@ function impactFromIngredients(ingredients) {
     parts.push({ text: ing.text, percent: pct, food: food.name });
   }
 
-  if (knownPercent < MIN_KNOWN_PERCENT) return null;
+  if (allPercent === 0) return null;
+
+  // Open Food Facts' estimates don't always add up to exactly 100,
+  // so measure what we recognised as a share of the total they DO add up to.
+  const knownShare = (knownPercent / allPercent) * 100;
+  if (knownShare < MIN_KNOWN_PERCENT) return null;
 
   // Scale up so the known ingredients stand for 100% of the product.
   for (const key of metricKeys) {
     totals[key] = totals[key] * (100 / knownPercent);
   }
 
-  totals.knownPercent = knownPercent;
-  totals.parts = parts;
+  totals.knownPercent = knownShare;
+    totals.parts = parts;
   return totals;
 }
 const OFFLINE_US_BRANDS = [
@@ -329,9 +336,14 @@ function buildCardHTML(item) {
     })
     .join("");
 
-  const noteHTML = item.baselineName
-    ? '<div class="baseline-note">Baseline: ' + escapeHTML(item.baselineName) + '</div>'
-    : "";
+  let noteHTML = "";
+  if (item.method === "ingredients") {
+    noteHTML = '<div class="baseline-note">Estimated from ingredients (' +
+      Math.round(item.knownPercent) + '% of the recipe recognised)</div>';
+  } else if (item.baselineName) {
+    noteHTML = '<div class="baseline-note">Category average: ' +
+      escapeHTML(item.baselineName) + '</div>';
+  }
 
   // 1. Core categories get NO image at all.
   // 2. Specific brands try Brandfetch. If it fails (onerror), it hides completely instead of showing a broken box.
@@ -439,8 +451,7 @@ async function fetchOFFUSFallback(query, page = 1) {
       "&page_size=" + PAGE_SIZE +
       "&fields=product_name,brands,categories_tags,code,ingredients";
 
-    const res = await fetchWithRetry(url);
-        if (!res.ok) {
+    const res = await fetchWithRetry(url);    if (!res.ok) {
       console.warn("OFF search error, using offline US brand list:", res.status);
       return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
     }
@@ -536,7 +547,7 @@ async function fetchUSDBrandedProducts(query, page = 1) {
     if (!response.ok) {
       const errText = await response.text();
       console.warn("USDA API error, using OFF US fallback:", response.status, errText);
-      return await fetchOFFUSFallback(query, page);
+      return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "usda" };
     }
 
     const data = await response.json();
@@ -589,7 +600,7 @@ async function fetchUSDBrandedProducts(query, page = 1) {
     }
 
     if (candidates.length === 0 && page === 1) {
-      return await fetchOFFUSFallback(query, page);
+      return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "usda" };
     }
 
     candidates.sort((a, b) => Number(b.isBrandMatch) - Number(a.isBrandMatch));
@@ -620,10 +631,20 @@ async function fetchUSDBrandedProducts(query, page = 1) {
   } catch (err) {
     clearTimeout(timeoutId);
     console.warn("USDA fetch failed, using OFF US fallback:", err);
-    return await fetchOFFUSFallback(query, page);
+    return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "usda" };
   }
 }
+// ─── Which source to use for brands, in order ───────────────────────────
+// 1. Open Food Facts (can score from ingredients)
+// 2. USDA (category averages only)
+// 3. Offline list (USDA falls back to it by itself)
+async function fetchBrandProducts(query, page = 1) {
+  const off = await fetchOFFUSFallback(query, page);
+  if (off.source === "off" && off.products.length > 0) return off;
 
+  console.log("Open Food Facts gave nothing usable, trying USDA...");
+  return await fetchUSDBrandedProducts(query, page);
+}
 document.addEventListener("DOMContentLoaded", () => {
   const searchBox = document.getElementById("searchBox");
   const searchBtn = document.getElementById("searchBtn");
@@ -715,7 +736,7 @@ document.addEventListener("DOMContentLoaded", () => {
           loadMoreBtn.textContent = "Loading...";
           currentPage += 1;
 
-          const { products: moreMatches, hasMore } = await fetchUSDBrandedProducts(currentQuery, currentPage);
+          const { products: moreMatches, hasMore } = await fetchBrandProducts(currentQuery, currentPage);
           if (searchId !== activeSearchId) return;
 
           for (const item of moreMatches) {
@@ -782,7 +803,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
       setActiveTab(localMatches.length > 0 ? "categories" : "brands");
 
-      const { products: brandMatches, hasMore } = await fetchUSDBrandedProducts(query, 1);
+      const { products: brandMatches, hasMore } = await fetchBrandProducts(query, 1);
       if (currentId !== activeSearchId) return;
 
       for (const item of brandMatches) {
