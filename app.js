@@ -319,11 +319,12 @@ function calculateFoodScore(food) {
 }
 
 function getScoreColor(score) {
-  if (score >= 70) return "#2e7d32";
-  if (score >= 30) return "#c77c14";
-  return "#b71c1c";
+  if (score >= 80) return "#2e7d32"; // dark green
+  if (score >= 60) return "#5c8a1e"; // light green
+  if (score >= 40) return "#8a7a00"; // mustard yellow (dark enough for white text)
+  if (score >= 20) return "#a85f00"; // orange
+  return "#b71c1c";                  // red
 }
-
 function getImpactInfo(value, metricKey) {
   const { low, high } = METRIC_CONFIG[metricKey];
   if (value <= low) return { label: "Low", color: "#4caf50" };
