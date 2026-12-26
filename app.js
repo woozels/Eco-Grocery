@@ -120,13 +120,74 @@ const INGREDIENT_MAP = {
   "en:beef":                      "Beef (beef herd)",
   "en:chicken":                   "Chicken & Turkey",
   "en:pork":                      "Pork",
-  "en:cheese":                    "Cheese"
+  "en:cheese":                    "Cheese",
+
+  // Added after testing (step 5)
+  "en:cocoa-butter":              "Dark Chocolate",
+  "en:cocoa-paste":               "Dark Chocolate",
+  "en:cocoa-powder":              "Dark Chocolate",
+  "en:cocoa-processed-with-alkali": "Dark Chocolate",
+  "en:chocolate":                 "Dark Chocolate",
+  "en:chocolate-chunk":           "Dark Chocolate",
+  "en:semi-sweet-chocolate":      "Dark Chocolate",
+  "en:almond":                    "Nuts",
+  "en:almond-flour":              "Nuts",
+  "en:pecan-nut":                 "Nuts",
+  "en:nut":                       "Nuts",
+  "en:cashew-nut-paste":          "Nuts",
+  "en:tapioca":                   "Cassava",
+  "en:tapioca-flour":             "Cassava",
+  "en:cassava-flour":             "Cassava",
+  "en:chickpea-flour":            "Beans & Lentils",
+  "en:rice-flour":                "Rice",
+  "en:brown-rice-syrup":          "Rice",
+  "en:whole-egg":                 "Eggs",
+  "en:palm-kernel-oil":           "Palm Oil",
+  "en:brown-sugar":               "Cane Sugar",
+  "en:brown-cane-sugar":          "Cane Sugar",
+  "en:icing-sugar":               "Cane Sugar",
+  "en:invert-sugar":              "Cane Sugar",
+  "en:dextrose":                  "Corn / Maize",
+  "en:soluble-corn-fiber":        "Corn / Maize"
 };
+
+// Ingredients used in tiny amounts (salt, raising agents, vitamins, flavourings,
+// emulsifiers, E-number additives). They are left out of the recipe entirely,
+// because Open Food Facts' estimate often gives them far too big a share.
+// Judgement call - list it on the About page.
+const MINOR_INGREDIENTS = new Set([
+  "en:salt", "en:sea-salt", "en:raising-agent", "en:leavening",
+  "en:reduced-iron", "en:thiamin", "en:thiamin-mononitrate", "en:folic-acid", "en:ribflavin",
+  "en:natural-flavouring", "en:artificial-flavouring", "en:natural-and-artificial-flavouring",
+  "en:natural-vanilla-flavouring", "en:vanilla", "en:vanilla-extract", "en:vanilla-pod",
+  "en:soya-lecithin", "en:sunflower-lecithin", "en:emulsifier",
+  "en:cinnamon", "en:microbial-culture", "en:cider-vinegar", "en:orange-zest",
+  "en:Mexican vanilla extract", "en:jasmine tea extract", "en:jasmine-tea-extract"
+
+]);
+// Some E-numbers are used in LARGE amounts (sugar alcohols, fibres, glycerol,
+// modified starches), so they are NOT treated as minor.
+const BULK_E_NUMBERS = new Set([
+  "en:e420", "en:e421", "en:e953", "en:e965", "en:e966", "en:e967", "en:e968",
+  "en:e1200", "en:e422",
+  "en:e1404", "en:e1410", "en:e1412", "en:e1414", "en:e1420", "en:e1422",
+  "en:e1440", "en:e1442", "en:e1450"
+]);
+function isMinorIngredient(id) {
+  if (MINOR_INGREDIENTS.has(id)) return true;
+
+  // E-numbers look like "en:e500ii": "en:e" followed by a digit
+  if (/^en:e[0-9]/.test(id)) {
+    const base = id.replace(/i+$/, ""); // "en:e420ii" -> "en:e420"
+    return !BULK_E_NUMBERS.has(base);   // minor, unless it's a bulk one
+  }
+  return false;
+}
 // ─── Ingredient-based impact (method of Clark et al. 2022, simplified) ───
 // Judgement call: we only trust the result if we recognise at least this
 // much of the product. Otherwise we fall back to the category baseline.
 const MIN_KNOWN_PERCENT = 80;
-
+const unknownIngredients = {}; // tally of unrecognised ingredient ids, to improve INGREDIENT_MAP
 function impactFromIngredients(ingredients) {
   if (!Array.isArray(ingredients) || ingredients.length === 0) return null;
 
@@ -142,11 +203,14 @@ function impactFromIngredients(ingredients) {
   for (const ing of ingredients) {
     const pct = ing.percent_estimate;
     if (typeof pct !== "number" || pct <= 0) continue;
+    if (isMinorIngredient(ing.id)) continue; // tiny amounts: leave out
         allPercent += pct;
 
     const target = INGREDIENT_MAP[ing.id];
-    if (!target) continue; // unknown ingredient
-
+    if (!target) {
+      unknownIngredients[ing.id] = (unknownIngredients[ing.id] || 0) + 1;
+      continue;
+    }
     if (target === "ZERO") {
       knownPercent += pct;
       parts.push({ text: ing.text, percent: pct, food: "no impact" });
