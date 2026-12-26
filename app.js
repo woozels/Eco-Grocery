@@ -143,7 +143,14 @@ const INGREDIENT_MAP = {
   "en:icing-sugar":               "Cane Sugar",
   "en:invert-sugar":              "Cane Sugar",
   "en:dextrose":                  "Corn / Maize",
-  "en:soluble-corn-fiber":        "Corn / Maize"
+  "en:soluble-corn-fiber":        "Corn / Maize",
+
+  // Added after testing milk and yogurt
+  "en:filtered-water":            "ZERO",
+  "en:grade-a-milk":              "Milk (Cow's)",
+  "en:grade-a-nonfat-milk":       "Milk (Cow's)",
+  "en:soured-milk":               "Milk (Cow's)",
+  "en:soymilk":                   "Soy Milk"
 };
 
 // Ingredients used in tiny amounts (salt, raising agents, vitamins, flavourings,
@@ -158,7 +165,10 @@ const MINOR_INGREDIENTS = new Set([
   "en:soya-lecithin", "en:sunflower-lecithin", "en:emulsifier",
   "en:cinnamon", "en:microbial-culture",
   "en:cider-vinegar", "en:orange-zest",
-  "en:Mexican vanilla extract", "en:jasmine tea extract", "en:jasmine-tea-extract"
+  "en:mexican vanilla extract", "en:jasmine tea extract", "en:jasmine-tea-extract",
+  // vitamins and enzymes added to milk and yogurt
+  "en:vitamins", "en:vitamin-and-mineral-blend", "en:vitamin-b12",
+  "en:retinyl-palmitate", "en:cholecalciferol", "en:ergocalciferol", "en:lactase"
 ]);
 
 // Some E-numbers are used in LARGE amounts (sugar alcohols, fibres, glycerol,
@@ -170,8 +180,12 @@ const BULK_E_NUMBERS = new Set([
   "en:e1440", "en:e1442", "en:e1450"
 ]);
 
+// Live yogurt cultures have many names, so we match parts of the name instead
+const MINOR_NAME_PARTS = ["lactobacillus", "bifid", "streptococcus", "cultures"];
+
 function isMinorIngredient(id) {
   if (MINOR_INGREDIENTS.has(id)) return true;
+  if (MINOR_NAME_PARTS.some((part) => id.includes(part))) return true;
 
   // E-numbers look like "en:e500ii": "en:e" followed by a digit
   if (/^en:e[0-9]/.test(id)) {
@@ -194,23 +208,26 @@ function impactFromIngredients(ingredients) {
 
   let knownPercent = 0;
   let allPercent = 0;
+  let waterPercent = 0;
   const parts = [];
 
   // Top level only: nested ingredients are parts of their parent.
   for (const ing of ingredients) {
     const pct = ing.percent_estimate;
+    const id = String(ing.id || "").toLowerCase(); // "en:Soymilk" and "en:soymilk" count as the same
     if (typeof pct !== "number" || pct <= 0) continue;
-    if (isMinorIngredient(ing.id)) continue; // tiny amounts: leave out
+    if (isMinorIngredient(id)) continue; // tiny amounts: leave out
     allPercent += pct;
 
-    const target = INGREDIENT_MAP[ing.id];
+    const target = INGREDIENT_MAP[id];
     if (!target) {
-      unknownIngredients[ing.id] = (unknownIngredients[ing.id] || 0) + 1;
+      unknownIngredients[id] = (unknownIngredients[id] || 0) + 1;
       continue;
     }
 
     if (target === "ZERO") {
       knownPercent += pct;
+      waterPercent += pct;
       parts.push({ text: ing.text, percent: pct, food: "no impact" });
       continue;
     }
@@ -225,16 +242,21 @@ function impactFromIngredients(ingredients) {
     parts.push({ text: ing.text, percent: pct, food: food.name });
   }
 
-  if (allPercent === 0) return null;
+  // Water has no impact, so it doesn't count towards the 80% rule.
+  // Otherwise a drink that is 90% water would "pass" even if its one real
+  // ingredient (e.g. soybeans) were unknown.
+  const nonWater = allPercent - waterPercent;
+  if (nonWater <= 0) return null; // nothing but water (or nothing at all)
 
-  // Open Food Facts' estimates don't always add up to exactly 100,
-  // so measure what we recognised as a share of the total they DO add up to.
-  const knownShare = (knownPercent / allPercent) * 100;
+  const knownNonWater = knownPercent - waterPercent;
+  const knownShare = (knownNonWater / nonWater) * 100;
   if (knownShare < MIN_KNOWN_PERCENT) return null;
 
-  // Scale up so the known ingredients stand for 100% of the product.
+  // Assume the unknown leftovers are like the known non-water ingredients,
+  // and turn the totals into "per kg of product".
+  const scale = (100 * nonWater) / (knownNonWater * allPercent);
   for (const key of metricKeys) {
-    totals[key] = totals[key] * (100 / knownPercent);
+    totals[key] = totals[key] * scale;
   }
 
   totals.knownPercent = knownShare;
@@ -417,7 +439,7 @@ function buildCardHTML(item) {
   let noteHTML = "";
   if (item.method === "ingredients") {
     noteHTML = '<div class="baseline-note">Estimated from ingredients (' +
-      Math.round(item.knownPercent) + '% of the recipe recognised)</div>';
+      Math.round(item.knownPercent) + '% of ingredients recognised)</div>';
   } else if (item.baselineName) {
     noteHTML = '<div class="baseline-note">Category average: ' +
       escapeHTML(item.baselineName) + '</div>';
