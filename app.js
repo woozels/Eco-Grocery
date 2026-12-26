@@ -3,14 +3,12 @@
 // Hybrid Local (Poore & Nemecek 2018) + USDA Branded Foods + OFF v2 + Offline
 // ============================================================================
 
-const STEEPNESS_K = 1.3;
 const USDA_API_KEY = "nmdQPq8fhccrRPLGrRDfwznrTbbGpz9mmrz8BmGC";
 
 const METRIC_CONFIG = {
   ghg: {
     label: "Carbon Footprint",
     unit: "kg CO2e",
-    midpoint: 8.0,
     low: 3.0,
     high: 15.0,
     defaultWeight: 40
@@ -18,7 +16,6 @@ const METRIC_CONFIG = {
   eutrophication: {
     label: "Eutrophication",
     unit: "g PO4eq",
-    midpoint: 10.5,
     low: 5.0,
     high: 20.0,
     defaultWeight: 18
@@ -26,7 +23,6 @@ const METRIC_CONFIG = {
   scarcity_water: {
     label: "Scarcity Water",
     unit: "L eq",
-    midpoint: 12000.0,
     low: 6000.0,
     high: 22477.0,
     defaultWeight: 16
@@ -34,7 +30,6 @@ const METRIC_CONFIG = {
   land_use: {
     label: "Land Use",
     unit: "m2 yr",
-    midpoint: 6.5,
     low: 4.0,
     high: 11.0,
     defaultWeight: 15
@@ -42,7 +37,6 @@ const METRIC_CONFIG = {
   acidification: {
     label: "Acidification",
     unit: "g SO2eq",
-    midpoint: 26.0,
     low: 15.0,
     high: 45.0,
     defaultWeight: 11
@@ -86,6 +80,7 @@ const CATEGORY_MAP = [
   { match: ["olive oil"], target: "olive oil" },
   { match: ["soybean oil", "vegetable oil", "canola", "sunflower oil"], target: "rapeseed oil" }
 ];
+
 // Which data.js food each Open Food Facts ingredient counts as.
 // Keys are OFF ingredient ids; values are names exactly as they appear in data.js.
 // These are judgement calls - list them on the About page.
@@ -161,10 +156,11 @@ const MINOR_INGREDIENTS = new Set([
   "en:natural-flavouring", "en:artificial-flavouring", "en:natural-and-artificial-flavouring",
   "en:natural-vanilla-flavouring", "en:vanilla", "en:vanilla-extract", "en:vanilla-pod",
   "en:soya-lecithin", "en:sunflower-lecithin", "en:emulsifier",
-  "en:cinnamon", "en:microbial-culture", "en:cider-vinegar", "en:orange-zest",
+  "en:cinnamon", "en:microbial-culture",
+  "en:cider-vinegar", "en:orange-zest",
   "en:Mexican vanilla extract", "en:jasmine tea extract", "en:jasmine-tea-extract"
-
 ]);
+
 // Some E-numbers are used in LARGE amounts (sugar alcohols, fibres, glycerol,
 // modified starches), so they are NOT treated as minor.
 const BULK_E_NUMBERS = new Set([
@@ -173,6 +169,7 @@ const BULK_E_NUMBERS = new Set([
   "en:e1404", "en:e1410", "en:e1412", "en:e1414", "en:e1420", "en:e1422",
   "en:e1440", "en:e1442", "en:e1450"
 ]);
+
 function isMinorIngredient(id) {
   if (MINOR_INGREDIENTS.has(id)) return true;
 
@@ -183,11 +180,11 @@ function isMinorIngredient(id) {
   }
   return false;
 }
+
 // ─── Ingredient-based impact (method of Clark et al. 2022, simplified) ───
-// Judgement call: we only trust the result if we recognise at least this
-// much of the product. Otherwise we fall back to the category baseline.
 const MIN_KNOWN_PERCENT = 80;
 const unknownIngredients = {}; // tally of unrecognised ingredient ids, to improve INGREDIENT_MAP
+
 function impactFromIngredients(ingredients) {
   if (!Array.isArray(ingredients) || ingredients.length === 0) return null;
 
@@ -204,13 +201,14 @@ function impactFromIngredients(ingredients) {
     const pct = ing.percent_estimate;
     if (typeof pct !== "number" || pct <= 0) continue;
     if (isMinorIngredient(ing.id)) continue; // tiny amounts: leave out
-        allPercent += pct;
+    allPercent += pct;
 
     const target = INGREDIENT_MAP[ing.id];
     if (!target) {
       unknownIngredients[ing.id] = (unknownIngredients[ing.id] || 0) + 1;
       continue;
     }
+
     if (target === "ZERO") {
       knownPercent += pct;
       parts.push({ text: ing.text, percent: pct, food: "no impact" });
@@ -240,9 +238,10 @@ function impactFromIngredients(ingredients) {
   }
 
   totals.knownPercent = knownShare;
-    totals.parts = parts;
+  totals.parts = parts;
   return totals;
 }
+
 const OFFLINE_US_BRANDS = [
   { name: "Chobani Nonfat Greek Yogurt", brand: "Chobani", keywords: ["yogurt", "greek yogurt", "dairy", "chobani"] },
   { name: "Fage Total 0% Greek Yogurt", brand: "Fage", keywords: ["yogurt", "greek yogurt", "dairy", "fage"] },
@@ -290,12 +289,11 @@ function loadWeights() {
 
 function scoreMetric(value, metricKey) {
   if (value === null || value === undefined || value <= 0) return 100;
-   const { low, high } = METRIC_CONFIG[metricKey];
+  const { low, high } = METRIC_CONFIG[metricKey];
   const M = Math.sqrt(low * high);                          // midpoint: scores 50
   const k = (2 * Math.log(7 / 3)) / Math.log(high / low);   // steepness: low -> 70, high -> 30
   return 100 / (1 + Math.pow(value / M, k));
 }
-
 
 function calculateFoodScore(food) {
   const metricKeys = Object.keys(METRIC_CONFIG);
@@ -325,6 +323,7 @@ function getScoreColor(score) {
   if (score >= 20) return "#a85f00"; // orange
   return "#b71c1c";                  // red
 }
+
 function getImpactInfo(value, metricKey) {
   const { low, high } = METRIC_CONFIG[metricKey];
   if (value <= low) return { label: "Low", color: "#4caf50" };
@@ -355,7 +354,7 @@ function findBaselineForProduct(product) {
 
   for (const rule of CATEGORY_MAP) {
     if (rule.match.some((kw) => combined.includes(kw))) {
-    const found = foodData.find((f) => f.name.toLowerCase().includes(rule.target) || f.category.toLowerCase().includes(rule.target));
+      const found = foodData.find((f) => f.name.toLowerCase().includes(rule.target) || f.category.toLowerCase().includes(rule.target));
       if (found) return found;
     }
   }
@@ -368,18 +367,32 @@ function findBaselineForProduct(product) {
   return null;
 }
 
-function buildBrandSummary(items) {
-  const brandItems = items.filter((r) => r.isBrandMatch);
-  if (brandItems.length < 2) return null;
+// ─── Tidying product names ──────────────────────────────────────────────
+// Turns "OREO DOUBLE STUF" or "oreo double stuf" into "Oreo Double Stuf"
+function titleCase(text) {
+  return text
+    .toLowerCase()
+    .replace(/(^|[\s\-\/(])([a-z])/g, (match, before, letter) => before + letter.toUpperCase());
+}
 
-  const avgScore = Math.round(
-    brandItems.reduce((sum, r) => sum + r.scoring.rawTotal, 0) / brandItems.length
-  );
-  return {
-    brandName: brandItems[0].brand,
-    averageScore: avgScore,
-    productCount: brandItems.length
-  };
+function tidyName(name, brand) {
+  let clean = String(name || "").replace(/\s+/g, " ").trim(); // tabs and double spaces -> one space
+
+  // Only re-case names that are ALL CAPS or all lowercase; leave mixed case alone
+  if (clean === clean.toUpperCase() || clean === clean.toLowerCase()) {
+    clean = titleCase(clean);
+  }
+  clean = clean.replace(/'S\b/g, "'s"); // "Reese'S" -> "Reese's"
+
+  // Drop a long brand (2+ words, like "Dave's Killer Bread") from the start of the
+  // name, since it's shown underneath anyway. Short brands like "Oreo" stay,
+  // because they're often part of the product's name ("Oreo Thins").
+  const b = String(brand || "").replace(" (Offline Snapshot)", "").toLowerCase();
+  const longBrand = b.split(" ").length >= 2;
+  if (longBrand && clean.toLowerCase().startsWith(b + " ") && clean.length - b.length > 3) {
+    clean = clean.slice(b.length + 1);
+  }
+  return clean;
 }
 
 function buildCardHTML(item) {
@@ -418,8 +431,12 @@ function buildCardHTML(item) {
     thumbHTML = '<img class="product-thumb" src="https://cdn.brandfetch.io/' + cleanBrandQuery + '.com/w/400/h/400" onerror="this.style.display=\'none\'" alt="" loading="lazy" style="width: 48px; height: 48px; min-width: 48px; object-fit: contain; border-radius: 8px; margin-right: 15px; background: #fff; padding: 2px;" />';
   }
 
-  const brandHTML = item.brand && item.brand !== "Core Food Category"
-    ? '<span class="brand-subtitle">' + escapeHTML(item.brand) + '</span>'
+  const isBrandItem = item.brand && item.brand !== "Core Food Category";
+  const displayName = isBrandItem ? tidyName(item.name, item.brand) : item.name;
+  const displayBrand = isBrandItem ? tidyName(item.brand, "") : "";
+
+  const brandHTML = isBrandItem
+    ? '<span class="brand-subtitle">' + escapeHTML(displayBrand) + '</span>'
     : "";
 
   return (
@@ -428,7 +445,7 @@ function buildCardHTML(item) {
         '<div class="product-info">' +
           thumbHTML +
           '<div class="product-text">' +
-            '<h3>' + escapeHTML(item.name) + '</h3>' +
+            '<h3>' + escapeHTML(displayName) + '</h3>' +
             brandHTML +
           '</div>' +
         '</div>' +
@@ -485,6 +502,7 @@ function getOfflineUSBrandMatches(query) {
 
   return { products: results, hasMore: false, source: "offline" };
 }
+
 // ─── Fetch with one retry if the server is busy ─────────────────────────
 function wait(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -504,6 +522,7 @@ async function fetchWithRetry(url, retries = 1, waitMs = 1500) {
     await wait(waitMs);
   }
 }
+
 async function fetchOFFUSFallback(query, page = 1) {
   const PAGE_SIZE = 50;
   try {
@@ -516,8 +535,9 @@ async function fetchOFFUSFallback(query, page = 1) {
       "&page_size=" + PAGE_SIZE +
       "&fields=product_name,brands,categories_tags,code,ingredients";
 
-    const res = await fetchWithRetry(url);    if (!res.ok) {
-      console.warn("OFF search error, using offline US brand list:", res.status);
+    const res = await fetchWithRetry(url);
+    if (!res.ok) {
+      console.warn("OFF search error:", res.status);
       return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
     }
 
@@ -589,10 +609,11 @@ async function fetchOFFUSFallback(query, page = 1) {
       source: "off"
     };
   } catch (e) {
-    console.warn("OFF search failed, using offline US brand list:", e);
+    console.warn("OFF search failed:", e);
     return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "off" };
   }
 }
+
 async function fetchUSDBrandedProducts(query, page = 1) {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 12000);
@@ -699,6 +720,7 @@ async function fetchUSDBrandedProducts(query, page = 1) {
     return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "usda" };
   }
 }
+
 // ─── Which source to use for brands, in order ───────────────────────────
 // 1. Open Food Facts (can score from ingredients)
 // 2. USDA (category averages only)
@@ -710,6 +732,31 @@ async function fetchBrandProducts(query, page = 1) {
   console.log("Open Food Facts gave nothing usable, trying USDA...");
   return await fetchUSDBrandedProducts(query, page);
 }
+
+// ─── How well a product matches the search (for "Sort by: Relevance") ───
+// The points are a ranking rule of thumb, not science.
+function relevanceScore(item, query) {
+  const q = query.toLowerCase().trim();
+  const name = String(item.name || "").toLowerCase();
+  const brand = String(item.brand || "").toLowerCase().replace(" (offline snapshot)", "");
+  const words = name.split(/[^a-z0-9']+/);
+  let score = 0;
+
+  // The brand matches the search
+  if (brand === q) score += 50;
+  else if (brand.includes(q)) score += 30;
+
+  // The name matches the search ("cookie" and "cookies" count as the same word)
+  const wordMatch = words.some((w) => w === q || w === q + "s" || w + "s" === q);
+  if (name.startsWith(q)) score += 40;
+  else if (wordMatch) score += 30;
+  else if (name.includes(q)) score += 10; // only part of a word, e.g. "pea" in "peanut"
+
+  // Shorter names are usually the plain product rather than a variety or a combo
+  score -= Math.min(name.length, 60) / 6;
+  return score;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const searchBox = document.getElementById("searchBox");
   const searchBtn = document.getElementById("searchBtn");
@@ -745,6 +792,9 @@ document.addEventListener("DOMContentLoaded", () => {
     let allBrandMatches = [];
     let brandKeys = new Set();
     let hasMoreBrands = false;
+    const SHOW_AT_ONCE = 10;      // how many brand cards to show before "Show more"
+    let visibleCount = SHOW_AT_ONCE;
+    let sortMode = "relevance";   // or "score"
 
     const renderBrandsPanel = () => {
       const brandSection = document.getElementById("brand-results-section");
@@ -759,46 +809,60 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      const sorted = [...allBrandMatches].sort((a, b) => b.scoring.rawTotal - a.scoring.rawTotal);
-      const brandSummary = buildBrandSummary(sorted);
+      // Sort: by relevance (best matches first, greenest first among equals) or by eco score
+      const sorted = [...allBrandMatches].sort((a, b) => {
+        if (sortMode === "score") return b.scoring.rawTotal - a.scoring.rawTotal;
+        return (
+          relevanceScore(b, currentQuery) - relevanceScore(a, currentQuery) ||
+          b.scoring.rawTotal - a.scoring.rawTotal
+        );
+      });
 
-      let summaryHTML = "";
-      if (brandSummary) {
-        const summaryColor = getScoreColor(brandSummary.averageScore);
-        summaryHTML =
-          '<div class="result-card" style="border: 1px solid #444; margin-bottom: 20px;">' +
-            '<div class="card-top">' +
-              '<div class="product-text">' +
-                '<h3>' + escapeHTML(brandSummary.brandName) + ' (Brand Average)</h3>' +
-                '<span class="brand-subtitle">Based on ' + brandSummary.productCount + ' matched US products</span>' +
-              '</div>' +
-              '<div class="score-circle" style="background-color: ' + summaryColor + ';">' +
-                '<span class="score-number">' + brandSummary.averageScore + '</span>' +
-                '<span class="score-label">/ 100</span>' +
-              '</div>' +
-            '</div>' +
-          '</div>';
-      }
+      // Only show some at a time
+      const shown = sorted.slice(0, visibleCount);
+      const canShowMore = visibleCount < sorted.length || hasMoreBrands;
 
-      const brandTitle =
-        sorted.length === 1 ? "1 US Branded Product" : sorted.length + " US Branded Products";
+      const sortHTML =
+        '<div class="sort-bar">Sort by ' +
+          '<button type="button" class="sort-btn' + (sortMode === "relevance" ? " active" : "") + '" data-sort="relevance">Relevance</button>' +
+          '<button type="button" class="sort-btn' + (sortMode === "score" ? " active" : "") + '" data-sort="score">Eco score</button>' +
+        '</div>';
 
-      const loadMoreHTML = hasMoreBrands
-        ? '<button id="loadMoreBrandsBtn" class="tab-btn" type="button" style="display:block; margin:20px auto 0;">Load More Brands</button>'
+      const title =
+        "Showing " + shown.length + " of " + sorted.length + (hasMoreBrands ? "+" : "") + " US products";
+
+      const moreHTML = canShowMore
+        ? '<button id="showMoreBtn" class="tab-btn" type="button" style="display:block; margin:20px auto 0;">Show more</button>'
         : "";
 
       brandSection.innerHTML =
-        "<h2>" + brandTitle + "</h2>" +
-        summaryHTML +
-        sorted.map(buildCardHTML).join("") +
-        loadMoreHTML;
+        "<h2>" + title + "</h2>" +
+        sortHTML +
+        shown.map(buildCardHTML).join("") +
+        moreHTML;
 
-      const loadMoreBtn = document.getElementById("loadMoreBrandsBtn");
-      if (loadMoreBtn) {
-        loadMoreBtn.addEventListener("click", async () => {
+      // Sort buttons
+      brandSection.querySelectorAll(".sort-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          sortMode = btn.dataset.sort;
+          visibleCount = SHOW_AT_ONCE;
+          renderBrandsPanel();
+        });
+      });
+
+      // "Show more": first reveal products we already have, then fetch the next page
+      const showMoreBtn = document.getElementById("showMoreBtn");
+      if (showMoreBtn) {
+        showMoreBtn.addEventListener("click", async () => {
+          if (visibleCount < sorted.length) {
+            visibleCount += SHOW_AT_ONCE;
+            renderBrandsPanel();
+            return;
+          }
+
           const searchId = activeSearchId;
-          loadMoreBtn.disabled = true;
-          loadMoreBtn.textContent = "Loading...";
+          showMoreBtn.disabled = true;
+          showMoreBtn.textContent = "Loading...";
           currentPage += 1;
 
           const { products: moreMatches, hasMore } = await fetchBrandProducts(currentQuery, currentPage);
@@ -813,6 +877,7 @@ document.addEventListener("DOMContentLoaded", () => {
           }
 
           hasMoreBrands = hasMore && moreMatches.length > 0;
+          visibleCount += SHOW_AT_ONCE;
           renderBrandsPanel();
         });
       }
@@ -828,6 +893,7 @@ document.addEventListener("DOMContentLoaded", () => {
       allBrandMatches = [];
       brandKeys = new Set();
       hasMoreBrands = false;
+      visibleCount = SHOW_AT_ONCE;
 
       if (!query) {
         resultsContainer.innerHTML = "";
