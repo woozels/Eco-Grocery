@@ -11,20 +11,17 @@
     <div id="nav-container"></div>
     <header>
       <h1>Eco Grocery</h1>
-      <p>Find the most eco-friendly groceries near you.</p>
+      <p>Search a food to see its environmental impact per kilogram.</p>
     </header>
     <main>
       <div id="search-area">
-        <input type="text" id="searchBox" placeholder="Search any food..." />
+        <label for="searchBox" class="visually-hidden">Search foods</label>
+        <input type="search" id="searchBox" placeholder="Milk, cheese, Oreo..." autocomplete="off" />
         <button id="searchBtn" type="button">Search</button>
       </div>
       <div id="results-tabs" class="tabs-bar" style="display: none;">
-        <button id="tab-categories" class="tab-btn active" type="button">
-          Overall Eco-Scores
-        </button>
-        <button id="tab-brands" class="tab-btn" type="button">
-          Specific Brands
-        </button>
+        <button id="tab-categories" class="tab-btn active" type="button">Food categories</button>
+        <button id="tab-brands" class="tab-btn" type="button">Brands</button>
       </div>
       <div id="results"></div>
     </main>

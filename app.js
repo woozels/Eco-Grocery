@@ -7,36 +7,36 @@ const USDA_API_KEY = "nmdQPq8fhccrRPLGrRDfwznrTbbGpz9mmrz8BmGC";
 
 const METRIC_CONFIG = {
   ghg: {
-    label: "Carbon Footprint",
-    unit: "kg CO2e",
+    label: "Carbon footprint",
+    unit: "kg CO₂e",
     low: 3.0,
     high: 15.0,
     defaultWeight: 40
   },
   eutrophication: {
     label: "Eutrophication",
-    unit: "g PO4eq",
+    unit: "g PO₄e",
     low: 5.0,
     high: 20.0,
     defaultWeight: 18
   },
   scarcity_water: {
-    label: "Scarcity Water",
+    label: "Water scarcity",
     unit: "L eq",
     low: 6000.0,
     high: 22477.0,
     defaultWeight: 16
   },
   land_use: {
-    label: "Land Use",
-    unit: "m2 yr",
+    label: "Land use",
+    unit: "m²·yr",
     low: 4.0,
     high: 11.0,
     defaultWeight: 15
   },
   acidification: {
     label: "Acidification",
-    unit: "g SO2eq",
+    unit: "g SO₂e",
     low: 15.0,
     high: 45.0,
     defaultWeight: 11
@@ -348,9 +348,9 @@ function getScoreColor(score) {
 
 function getImpactInfo(value, metricKey) {
   const { low, high } = METRIC_CONFIG[metricKey];
-  if (value <= low) return { label: "Low", color: "#4caf50" };
-  if (value <= high) return { label: "Med", color: "#ff9800" };
-  return { label: "High", color: "#f44336" };
+  if (value <= low) return { label: "Low", color: "var(--impact-low)" };
+  if (value <= high) return { label: "Medium", color: "var(--impact-med)" };
+  return { label: "High", color: "var(--impact-high)" };
 }
 
 function formatValue(num) {
@@ -455,7 +455,7 @@ function buildCardHTML(item) {
 
   const isBrandItem = item.brand && item.brand !== "Core Food Category";
   const displayName = isBrandItem ? tidyName(item.name, item.brand) : item.name;
-  const displayBrand = isBrandItem ? tidyName(item.brand, "") : "";
+  const displayBrand = isBrandItem ? tidyName(item.brand.replace(" (Offline Snapshot)", ""), "") : "";
 
   const brandHTML = isBrandItem
     ? '<span class="brand-subtitle">' + escapeHTML(displayBrand) + '</span>'
@@ -477,7 +477,7 @@ function buildCardHTML(item) {
             '<span class="score-label">/ 100</span>' +
           '</div>' +
           '<div class="info-wrapper">' +
-            '<button class="info-btn" type="button" onclick="toggleMetrics(this)">i</button>' +
+            '<button class="info-btn" type="button" aria-expanded="false" aria-label="Show impact details" onclick="toggleMetrics(this)"><span aria-hidden="true">i</span></button>' +
             '<div class="metrics-panel">' +
               noteHTML +
               metricsHTML +
@@ -820,7 +820,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const renderBrandsPanel = () => {
       const brandSection = document.getElementById("brand-results-section");
-      if (tabBrands) tabBrands.textContent = "Specific Brands (" + allBrandMatches.length + ")";
+      if (tabBrands) tabBrands.textContent = "Brands (" + allBrandMatches.length + ")";
       if (!brandSection) return;
 
       if (allBrandMatches.length === 0) {
@@ -857,8 +857,15 @@ document.addEventListener("DOMContentLoaded", () => {
         ? '<button id="showMoreBtn" class="tab-btn" type="button" style="display:block; margin:20px auto 0;">Show more</button>'
         : "";
 
+      // Say so when live product data couldn't be reached
+      const isOffline = allBrandMatches.some((item) => String(item.brand).includes("(Offline Snapshot)"));
+      const offlineHTML = isOffline
+        ? '<p class="results-note">Live product data could not be reached, so these come from a saved list of common US products.</p>'
+        : "";
+
       brandSection.innerHTML =
         "<h2>" + title + "</h2>" +
+        offlineHTML +
         sortHTML +
         shown.map(buildCardHTML).join("") +
         moreHTML;
@@ -918,7 +925,7 @@ document.addEventListener("DOMContentLoaded", () => {
       visibleCount = SHOW_AT_ONCE;
 
       if (!query) {
-        resultsContainer.innerHTML = "";
+        resultsContainer.innerHTML = "<p>Type a food or a brand, for example milk or Oreo.</p>";
         if (tabsBar) tabsBar.style.display = "none";
         return;
       }
@@ -938,16 +945,16 @@ document.addEventListener("DOMContentLoaded", () => {
         .sort((a, b) => b.scoring.rawTotal - a.scoring.rawTotal);
 
       if (tabsBar) tabsBar.style.display = "flex";
-      if (tabCategories) tabCategories.textContent = "Overall Eco-Scores (" + localMatches.length + ")";
-      if (tabBrands) tabBrands.textContent = "Specific Brands (...)";
+      if (tabCategories) tabCategories.textContent = "Food categories (" + localMatches.length + ")";
+      if (tabBrands) tabBrands.textContent = "Brands";
 
       let categoriesHTML = "";
       if (localMatches.length > 0) {
         const localTitle =
-          localMatches.length === 1 ? "1 Core Category" : localMatches.length + " Core Categories";
+          localMatches.length === 1 ? "1 food category" : localMatches.length + " food categories";
         categoriesHTML = "<h2>" + localTitle + "</h2>" + localMatches.map(buildCardHTML).join("");
       } else {
-        categoriesHTML = '<p style="text-align:center; opacity:0.75;">No overall category matches found.</p>';
+        categoriesHTML = "<p>No foods match that search. Try a simpler word such as cheese or bread.</p>";
       }
 
       resultsContainer.innerHTML =
@@ -982,22 +989,37 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
+function closePanel(panel) {
+  panel.classList.remove("faded-in", "visible");
+  const btn = panel.parentElement.querySelector(".info-btn");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
 function toggleMetrics(btn) {
   const wrapper = btn.closest(".info-wrapper");
   const panel = wrapper ? wrapper.querySelector(".metrics-panel") : null;
   if (!panel) return;
 
+  // Only one panel open at a time
   document.querySelectorAll(".metrics-panel.visible").forEach((other) => {
-    if (other !== panel) {
-      other.classList.remove("faded-in", "visible");
-    }
+    if (other !== panel) closePanel(other);
   });
 
   if (panel.classList.contains("visible")) {
-    panel.classList.remove("faded-in");
-    setTimeout(() => panel.classList.remove("visible"), 300);
+    closePanel(panel);
   } else {
     panel.classList.add("visible");
+    btn.setAttribute("aria-expanded", "true");
     requestAnimationFrame(() => panel.classList.add("faded-in"));
   }
 }
+
+// Escape closes an open panel and puts focus back on its button
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  document.querySelectorAll(".metrics-panel.visible").forEach((panel) => {
+    closePanel(panel);
+    const btn = panel.parentElement.querySelector(".info-btn");
+    if (btn) btn.focus();
+  });
+});
