@@ -19,12 +19,32 @@
         <input type="search" id="searchBox" placeholder="Milk, cheese, Oreo..." autocomplete="off" />
         <button id="searchBtn" type="button">Search</button>
       </div>
+      <button id="scanBtn" type="button" class="secondary-btn scan-btn">Scan a barcode</button>
+      <form id="barcodeForm" class="barcode-form">
+        <label for="barcodeBox">Or type the barcode number</label>
+        <div class="barcode-row">
+          <input type="text" id="barcodeBox" inputmode="numeric" placeholder="044000032029" autocomplete="off" />
+          <button type="submit" class="secondary-btn">Look up</button>
+        </div>
+      </form>
       <div id="results-tabs" class="tabs-bar" style="display: none;">
         <button id="tab-categories" class="tab-btn active" type="button">Food categories</button>
         <button id="tab-brands" class="tab-btn" type="button">Brands</button>
       </div>
-      <div id="results"></div>
+      <div id="results" aria-live="polite"></div>
     </main>
+
+    <!-- Camera scanner (hidden until "Scan a barcode" is tapped) -->
+    <div id="scanner" class="scanner" role="dialog" aria-modal="true" aria-labelledby="scannerTitle" hidden>
+      <div class="scanner-inner">
+        <h2 id="scannerTitle">Scan a barcode</h2>
+        <p id="scannerStatus" class="scanner-status" aria-live="polite">Starting the camera</p>
+        <div class="scanner-frame">
+          <video id="scanVideo" playsinline muted></video>
+        </div>
+        <button id="scanCancel" type="button" class="secondary-btn">Cancel</button>
+      </div>
+    </div>
     <script src="data.js"></script>
     <script src="app.js"></script>
   </body>

@@ -826,6 +826,37 @@ function relevanceScore(item, query) {
   return score;
 }
 
+// ─── Barcode reader for the camera ──────────────────────────────────────
+// Chrome on Android has a built-in barcode reader. iPhones don't, so there we
+// load a free library (barcode-detector, which uses ZXing) the first time
+// someone taps "Scan a barcode". Nobody else downloads it.
+const BARCODE_FORMATS = ["ean_13", "upc_a", "ean_8", "upc_e"];
+const BARCODE_LIBRARY = "https://fastly.jsdelivr.net/npm/barcode-detector@3.2.6/dist/es/ponyfill.js";
+let detectorPromise = null;
+
+function getBarcodeDetector() {
+  if (!detectorPromise) {
+    detectorPromise = (async () => {
+      // 1. The browser's own reader, if it can read shop barcodes
+      if ("BarcodeDetector" in window) {
+        try {
+          const supported = await window.BarcodeDetector.getSupportedFormats();
+          const usable = BARCODE_FORMATS.filter((f) => supported.includes(f));
+          if (usable.length > 0) return new window.BarcodeDetector({ formats: usable });
+        } catch (e) {
+          // fall through to the library
+        }
+      }
+      // 2. Otherwise, the library
+      const lib = await import(BARCODE_LIBRARY);
+      return new lib.BarcodeDetector({ formats: BARCODE_FORMATS });
+    })();
+    // If loading failed, let the next tap try again
+    detectorPromise.catch(() => { detectorPromise = null; });
+  }
+  return detectorPromise;
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const searchBox = document.getElementById("searchBox");
   const searchBtn = document.getElementById("searchBtn");
@@ -1069,6 +1100,125 @@ document.addEventListener("DOMContentLoaded", () => {
           return;
         }
         showBarcodeResult(value);
+      });
+    }
+
+    // ─── Camera scanning ──────────────────────────────────────────
+    const scanBtn = document.getElementById("scanBtn");
+    const scanner = document.getElementById("scanner");
+    const scanVideo = document.getElementById("scanVideo");
+    const scannerStatus = document.getElementById("scannerStatus");
+    const scanCancel = document.getElementById("scanCancel");
+    let scanStream = null;
+    let scanTimer = null;
+    let scanning = false;
+
+    const stopScanner = () => {
+      scanning = false;
+      clearTimeout(scanTimer);
+      if (scanStream) {
+        scanStream.getTracks().forEach((track) => track.stop()); // turns the camera off
+        scanStream = null;
+      }
+      scanVideo.srcObject = null;
+      scanner.hidden = true;
+      if (scanBtn) scanBtn.focus();
+    };
+
+    const scanFailed = (message) => {
+      stopScanner();
+      if (tabsBar) tabsBar.style.display = "none";
+      resultsContainer.innerHTML = "<p>" + message + "</p>";
+    };
+
+    // Look at the video about 4 times a second until a barcode is found
+    const scanLoop = async (detector) => {
+      if (!scanning) return;
+      try {
+        if (scanVideo.readyState >= 2) {
+          const codes = await detector.detect(scanVideo);
+          if (!scanning) return;
+          if (codes.length > 0) {
+            const value = codes[0].rawValue;
+            stopScanner();
+            barcodeBox.value = value;
+            showBarcodeResult(value);
+            return;
+          }
+        }
+      } catch (e) {
+        // one unreadable frame: keep trying
+      }
+      scanTimer = setTimeout(() => scanLoop(detector), 250);
+    };
+
+    const startScanner = async () => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        scanFailed("This browser can't use the camera. Type the barcode number instead.");
+        return;
+      }
+
+      scanner.hidden = false;
+      scanning = true;
+      scannerStatus.textContent = "Starting the camera";
+      scanCancel.focus();
+
+      try {
+        scanStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } }, // the back camera
+          audio: false
+        });
+      } catch (e) {
+        if (!scanning) return;
+        if (e.name === "NotAllowedError") {
+          scanFailed("Camera access is turned off. You can allow it in your browser settings, or type the barcode number instead.");
+        } else if (e.name === "NotFoundError") {
+          scanFailed("No camera was found. Type the barcode number instead.");
+        } else {
+          scanFailed("The camera couldn't start. Type the barcode number instead.");
+        }
+        return;
+      }
+
+      if (!scanning) { // Cancel was tapped while the camera was starting
+        scanStream.getTracks().forEach((track) => track.stop());
+        scanStream = null;
+        return;
+      }
+
+      scanVideo.srcObject = scanStream;
+      try {
+        await scanVideo.play();
+      } catch (e) {
+        // some browsers start the video by themselves
+      }
+
+      scannerStatus.textContent = "Getting the barcode reader ready";
+      let detector;
+      try {
+        detector = await getBarcodeDetector();
+      } catch (e) {
+        if (scanning) scanFailed("The barcode reader couldn't load. Check your connection, or type the barcode number instead.");
+        return;
+      }
+      if (!scanning) return;
+
+      scannerStatus.textContent = "Point the camera at the barcode";
+      scanLoop(detector);
+    };
+
+    if (scanBtn && scanner) {
+      scanBtn.addEventListener("click", startScanner);
+      scanCancel.addEventListener("click", stopScanner);
+
+      // Escape closes the scanner
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && !scanner.hidden) stopScanner();
+      });
+
+      // Switching apps or tabs turns the camera off
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden && scanning) stopScanner();
       });
     }
 
