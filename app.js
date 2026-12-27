@@ -545,6 +545,69 @@ async function fetchWithRetry(url, retries = 1, waitMs = 1500) {
   }
 }
 
+// ─── Score one Open Food Facts product ──────────────────────────────────
+// 1st choice: estimate from the ingredient list. 2nd choice: category average.
+// Returns null if there's no name or nothing to score it with.
+function scoreOFFProduct(p) {
+  const name = (p.product_name || "").trim();
+  const brand = (p.brands || "").split(",")[0].trim();
+  if (!name) return null;
+
+  const recipe = impactFromIngredients(p.ingredients);
+  const baseline = recipe ? null : findBaselineForProduct(p);
+  if (!recipe && !baseline) return null;
+  const source = recipe || baseline;
+
+  const scoredItem = {
+    name,
+    brand: brand || "US Brand",
+    method: recipe ? "ingredients" : "category",
+    knownPercent: recipe ? recipe.knownPercent : null,
+    baselineName: baseline ? baseline.name : null,
+    isBrandMatch: false,
+    ghg: source.ghg,
+    eutrophication: source.eutrophication,
+    scarcity_water: source.scarcity_water,
+    land_use: source.land_use,
+    acidification: source.acidification
+  };
+  scoredItem.scoring = calculateFoodScore(scoredItem);
+  return scoredItem;
+}
+
+// ─── Look up one product by its barcode (Open Food Facts) ───────────────
+// Answers with a status: "found", "no-data", "not-found", "invalid" or "error".
+async function fetchProductByBarcode(barcode) {
+  const code = String(barcode).replace(/\D/g, ""); // keep digits only
+  if (code.length < 8 || code.length > 14) return { status: "invalid" };
+
+  // US barcodes have 12 digits, but Open Food Facts often stores them
+  // with a 0 in front (13 digits), so try both.
+  const tries = code.length === 12 ? [code, "0" + code] : [code];
+  const fields = "product_name,brands,categories_tags,code,ingredients";
+
+  for (const c of tries) {
+    let res;
+    try {
+      res = await fetchWithRetry(
+        "https://world.openfoodfacts.org/api/v2/product/" + c + "?fields=" + fields
+      );
+    } catch (e) {
+      return { status: "error" };
+    }
+    if (res.status === 404) continue; // not under this number
+    if (!res.ok) return { status: "error" };
+
+    const data = await res.json();
+    if (data.status !== 1 || !data.product) continue;
+
+    const item = scoreOFFProduct(data.product);
+    if (!item) return { status: "no-data", name: data.product.product_name || "" };
+    return { status: "found", item };
+  }
+  return { status: "not-found" };
+}
+
 async function fetchOFFUSFallback(query, page = 1) {
   const PAGE_SIZE = 50;
   try {
@@ -589,29 +652,13 @@ async function fetchOFFUSFallback(query, page = 1) {
         brand.toLowerCase().includes(qLower);
       if (!matchesQuery) continue;
 
-      // 1st choice: estimate from the ingredient list. 2nd choice: category average.
-      const recipe = impactFromIngredients(p.ingredients);
-      const baseline = recipe ? null : findBaselineForProduct(p);
-      if (!recipe && !baseline) continue;
-      const source = recipe || baseline;
+      const scoredItem = scoreOFFProduct(p);
+      if (!scoredItem) continue;
+      scoredItem.isBrandMatch = brand.toLowerCase().includes(qLower);
 
-      if (recipe) fromIngredients++;
+      if (scoredItem.method === "ingredients") fromIngredients++;
       else fromCategory++;
 
-      const scoredItem = {
-        name,
-        brand: brand || "US Brand",
-        method: recipe ? "ingredients" : "category",
-        knownPercent: recipe ? recipe.knownPercent : null,
-        baselineName: baseline ? baseline.name : null,
-        isBrandMatch: brand.toLowerCase().includes(qLower),
-        ghg: source.ghg,
-        eutrophication: source.eutrophication,
-        scarcity_water: source.scarcity_water,
-        land_use: source.land_use,
-        acidification: source.acidification
-      };
-      scoredItem.scoring = calculateFoodScore(scoredItem);
       results.push(scoredItem);
     }
 
@@ -945,6 +992,8 @@ document.addEventListener("DOMContentLoaded", () => {
         .sort((a, b) => b.scoring.rawTotal - a.scoring.rawTotal);
 
       if (tabsBar) tabsBar.style.display = "flex";
+      // No matching food categories: hide that tab, so the page opens on Brands
+      if (tabCategories) tabCategories.style.display = localMatches.length > 0 ? "" : "none";
       if (tabCategories) tabCategories.textContent = "Food categories (" + localMatches.length + ")";
       if (tabBrands) tabBrands.textContent = "Brands";
 
@@ -977,6 +1026,51 @@ document.addEventListener("DOMContentLoaded", () => {
       hasMoreBrands = hasMore;
       renderBrandsPanel();
     };
+
+    // ─── Barcode lookup ───────────────────────────────────────────
+    const barcodeForm = document.getElementById("barcodeForm");
+    const barcodeBox = document.getElementById("barcodeBox");
+
+    const showBarcodeResult = async (barcode) => {
+      activeSearchId += 1; // cancels any text search still loading
+      const currentId = activeSearchId;
+      if (tabsBar) tabsBar.style.display = "none";
+
+      // Skeleton card while we wait
+      resultsContainer.innerHTML =
+        "<h2>Barcode " + escapeHTML(barcode) + "</h2>" +
+        '<div class="result-card skeleton" aria-hidden="true"></div>' +
+        '<p class="visually-hidden">Looking up the barcode</p>';
+
+      const result = await fetchProductByBarcode(barcode);
+      if (currentId !== activeSearchId) return;
+
+      const messages = {
+        "not-found": "This barcode isn't in Open Food Facts yet. Try searching for the product by name.",
+        "invalid": "Barcodes are 8 to 13 digits. Check the number and try again.",
+        "error": "Product data could not be reached. Check your connection and try again.",
+        "no-data": "We found " + escapeHTML(result.name || "this product") +
+          ", but it doesn't have enough ingredient or category information to score."
+      };
+
+      if (result.status === "found") {
+        resultsContainer.innerHTML = "<h2>Barcode " + escapeHTML(barcode) + "</h2>" + buildCardHTML(result.item);
+      } else {
+        resultsContainer.innerHTML = "<h2>Barcode " + escapeHTML(barcode) + "</h2><p>" + messages[result.status] + "</p>";
+      }
+    };
+
+    if (barcodeForm) {
+      barcodeForm.addEventListener("submit", (e) => {
+        e.preventDefault(); // stop the page reloading
+        const value = barcodeBox.value.trim();
+        if (!value) {
+          resultsContainer.innerHTML = "<p>Type the numbers under the barcode, for example 044000032029.</p>";
+          return;
+        }
+        showBarcodeResult(value);
+      });
+    }
 
     if (searchBtn) {
       searchBtn.addEventListener("click", runSearch);

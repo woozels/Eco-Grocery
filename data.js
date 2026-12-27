@@ -738,7 +738,7 @@ const foodData = [
   {
     name: "Yogurt (Regular)",
     category: "Dairy",
-    keywords: ["yogurt", "yoghurt", "kefir", "go-gurt", "yoplait", "dannon", "activia"],
+    keywords: ["yogurt", "yoghurt", "kefir"],
     ghg: 3.8,
     eutrophication: 12.8,
     scarcity_water: 23500,
@@ -748,7 +748,7 @@ const foodData = [
   {
     name: "Greek Yogurt (Strained)",
     category: "Dairy",
-    keywords: ["greek yogurt", "skyr", "chobani", "fage", "oikos", "siggi", "strained yogurt"],
+    keywords: ["greek yogurt", "skyr", "strained yogurt"],
     ghg: 7.2,
     eutrophication: 24.5,
     scarcity_water: 44000,
@@ -758,7 +758,7 @@ const foodData = [
   {
     name: "Cookies & Baked Sweets",
     category: "Snacks & Sweets",
-    keywords: ["cookie", "cookies", "biscuit", "oreo", "chips ahoy", "brownie", "pastry", "cake", "donut", "muffin"],
+    keywords: ["cookie", "cookies", "biscuit", "brownie", "pastry", "cake", "donut", "muffin"],
     ghg: 4.6,
     eutrophication: 11.2,
     scarcity_water: 9800,
@@ -768,7 +768,7 @@ const foodData = [
   {
     name: "Sugar Candy & Gummies",
     category: "Snacks & Sweets",
-    keywords: ["candy", "gummy", "gummies", "skittles", "starburst", "sour patch", "lollipop", "hard candy", "sweets"],
+    keywords: ["candy", "gummy", "gummies", "lollipop", "hard candy", "sweets"],
     ghg: 3.2,
     eutrophication: 16.5,
     scarcity_water: 18500,
@@ -778,7 +778,7 @@ const foodData = [
   {
     name: "Milk Chocolate Candy",
     category: "Snacks & Sweets",
-    keywords: ["chocolate bar", "hershey", "snickers", "reese", "m&m", "kit kat", "twix", "milk chocolate", "candy bar"],
+    keywords: ["chocolate bar", "milk chocolate", "candy bar"],
     ghg: 19.5,
     eutrophication: 48.0,
     scarcity_water: 14500,
