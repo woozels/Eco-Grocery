@@ -734,56 +734,5 @@ const foodData = [
     "acidification": 11.0794,
     "eutrophication": 4.8543,
     "biodiversity": 30.5945
-  },
-  {
-    name: "Yogurt (Regular)",
-    category: "Dairy",
-    keywords: ["yogurt", "yoghurt", "kefir"],
-    ghg: 3.8,
-    eutrophication: 12.8,
-    scarcity_water: 23500,
-    land_use: 10.5,
-    acidification: 24.0
-  },
-  {
-    name: "Greek Yogurt (Strained)",
-    category: "Dairy",
-    keywords: ["greek yogurt", "skyr", "strained yogurt"],
-    ghg: 7.2,
-    eutrophication: 24.5,
-    scarcity_water: 44000,
-    land_use: 19.5,
-    acidification: 45.0
-  },
-  {
-    name: "Cookies & Baked Sweets",
-    category: "Snacks & Sweets",
-    keywords: ["cookie", "cookies", "biscuit", "brownie", "pastry", "cake", "donut", "muffin"],
-    ghg: 4.6,
-    eutrophication: 11.2,
-    scarcity_water: 9800,
-    land_use: 6.8,
-    acidification: 16.5
-  },
-  {
-    name: "Sugar Candy & Gummies",
-    category: "Snacks & Sweets",
-    keywords: ["candy", "gummy", "gummies", "lollipop", "hard candy", "sweets"],
-    ghg: 3.2,
-    eutrophication: 16.5,
-    scarcity_water: 18500,
-    land_use: 2.4,
-    acidification: 18.0
-  },
-  {
-    name: "Milk Chocolate Candy",
-    category: "Snacks & Sweets",
-    keywords: ["chocolate bar", "milk chocolate", "candy bar"],
-    ghg: 19.5,
-    eutrophication: 48.0,
-    scarcity_water: 14500,
-    land_use: 36.0,
-    acidification: 32.0
   }
 ];
-

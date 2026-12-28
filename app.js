@@ -44,11 +44,6 @@ const METRIC_CONFIG = {
 };
 
 const CATEGORY_MAP = [
-  { match: ["greek yogurt", "skyr", "chobani", "fage", "oikos", "siggi"], target: "greek yogurt" },
-  { match: ["yogurt", "yoghurt", "kefir", "yoplait", "dannon", "activia"], target: "yogurt (regular)" },
-  { match: ["milk chocolate", "snickers", "reese", "hershey", "kit kat", "twix", "m&m"], target: "milk chocolate candy" },
-  { match: ["candy", "gummy", "gummies", "skittles", "starburst", "sour patch", "lollipop"], target: "sugar candy & gummies" },
-  { match: ["cookie", "cookies", "oreo", "chips ahoy", "biscuit", "brownie", "donut", "muffin"], target: "cookies & baked sweets" },
   { match: ["dark chocolate", "cocoa", "cacao"], target: "dark chocolate" },
   { match: ["beef", "steak", "burger", "veal"], target: "beef (beef herd)" },
   { match: ["lamb", "mutton"], target: "lamb & mutton" },
@@ -285,8 +280,6 @@ const OFFLINE_US_BRANDS = [
   { name: "Dave's Killer Bread 21 Whole Grains", brand: "Dave's Killer Bread", keywords: ["bread", "wheat", "grain"] },
   { name: "Barilla Classic Spaghetti", brand: "Barilla", keywords: ["pasta", "wheat", "grain", "barilla"] },
   { name: "Quaker Old Fashioned Oats", brand: "Quaker", keywords: ["oat", "oatmeal", "cereal", "quaker"] },
-  { name: "Oreo Chocolate Sandwich Cookies", brand: "Oreo", keywords: ["cookie", "cookies", "chocolate", "oreo"] },
-  { name: "Hershey's Milk Chocolate Bar", brand: "Hershey's", keywords: ["chocolate", "milk chocolate", "candy", "hershey"] },
   { name: "Lindt Excellence 70% Dark Chocolate", brand: "Lindt", keywords: ["chocolate", "dark chocolate", "cocoa", "lindt"] },
   { name: "Starbucks Pike Place Coffee", brand: "Starbucks", keywords: ["coffee", "espresso", "starbucks"] }
 ];
@@ -301,7 +294,7 @@ function scoreMetric(value, metricKey) {
   if (value === null || value === undefined || value <= 0) return 100;
   const { low, high } = METRIC_CONFIG[metricKey];
   const M = Math.sqrt(low * high);                          // midpoint: scores 50
-  const k = (2 * Math.log(7 / 3)) / Math.log(high / low);   // steepness: low -> 70, high -> 30
+  const k = (2 * Math.log(4)) / Math.log(high / low);       // steepness: low -> 80, high -> 20
   return 100 / (1 + Math.pow(value / M, k));
 }
 
