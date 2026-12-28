@@ -291,22 +291,10 @@ const OFFLINE_US_BRANDS = [
   { name: "Starbucks Pike Place Coffee", brand: "Starbucks", keywords: ["coffee", "espresso", "starbucks"] }
 ];
 
-let activeWeights = loadWeights();
-
-function loadWeights() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("ecoscore_weights"));
-    if (saved && Object.keys(METRIC_CONFIG).every((k) => typeof saved[k] === "number")) {
-      return saved;
-    }
-  } catch (e) {
-    // Fallback to defaults
-  }
-  const defaults = {};
-  for (const key of Object.keys(METRIC_CONFIG)) {
-    defaults[key] = METRIC_CONFIG[key].defaultWeight;
-  }
-  return defaults;
+// The score always uses the default weights (EU PEF-based, see METRIC_CONFIG)
+const activeWeights = {};
+for (const key of Object.keys(METRIC_CONFIG)) {
+  activeWeights[key] = METRIC_CONFIG[key].defaultWeight;
 }
 
 function scoreMetric(value, metricKey) {
@@ -495,7 +483,7 @@ function getOfflineUSBrandMatches(query) {
     (item) =>
       item.name.toLowerCase().includes(qLower) ||
       item.brand.toLowerCase().includes(qLower) ||
-      item.keywords.some((kw) => kw.includes(qLower) || qLower.includes(kw))
+      item.keywords.some((kw) => kw.includes(qLower))
   );
 
   const results = [];
@@ -602,10 +590,44 @@ async function fetchProductByBarcode(barcode) {
     if (data.status !== 1 || !data.product) continue;
 
     const item = scoreOFFProduct(data.product);
-    if (!item) return { status: "no-data", name: data.product.product_name || "" };
-    return { status: "found", item };
+    if (item) return { status: "found", item };
+
+    // Open Food Facts has it but can't score it: see if USDA can
+    const usdaItem = await fetchUSDAByBarcode(code);
+    if (usdaItem) return { status: "found", item: usdaItem };
+    return { status: "no-data", name: data.product.product_name || "" };
   }
+
+  // Not in Open Food Facts: next best is USDA's list of US branded foods
+  const usdaItem = await fetchUSDAByBarcode(code);
+  if (usdaItem) return { status: "found", item: usdaItem };
   return { status: "not-found" };
+}
+
+// ─── Look up a barcode in USDA FoodData Central ─────────────────────────
+// USDA has no ingredient percentages, so these always get the category average.
+async function fetchUSDAByBarcode(code) {
+  try {
+    const url =
+      "https://api.nal.usda.gov/fdc/v1/foods/search?api_key=" + encodeURIComponent(USDA_API_KEY) +
+      "&query=" + code + "&dataType=Branded&pageSize=10";
+    const res = await fetchWithRetry(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+
+    // Compare barcodes without leading zeros ("044000032029" = "0044000032029")
+    const noZeros = (value) => String(value || "").replace(/^0+/, "");
+    const food = (data.foods || []).find((f) => noZeros(f.gtinUpc) === noZeros(code));
+    if (!food) return null;
+
+    return scoreOFFProduct({
+      product_name: titleCase(food.description || ""),
+      brands: food.brandName || food.brandOwner || "",
+      categories_tags: [food.foodCategory || ""]
+    });
+  } catch (e) {
+    return null;
+  }
 }
 
 async function fetchOFFUSFallback(query, page = 1) {
@@ -633,6 +655,7 @@ async function fetchOFFUSFallback(query, page = 1) {
     const results = [];
     let fromIngredients = 0;
     let fromCategory = 0;
+    let unscored = 0; // products that match the search but have too little data to score
 
     for (const p of items) {
       // Rough rule: US/Canada barcodes are 12 digits, or 13 digits starting with 0
@@ -653,7 +676,10 @@ async function fetchOFFUSFallback(query, page = 1) {
       if (!matchesQuery) continue;
 
       const scoredItem = scoreOFFProduct(p);
-      if (!scoredItem) continue;
+      if (!scoredItem) {
+        unscored++;
+        continue;
+      }
       scoredItem.isBrandMatch = brand.toLowerCase().includes(qLower);
 
       if (scoredItem.method === "ingredients") fromIngredients++;
@@ -665,17 +691,15 @@ async function fetchOFFUSFallback(query, page = 1) {
     console.log(
       "OFF page " + page + ": " + items.length + " products received, " +
       fromIngredients + " scored from ingredients, " +
-      fromCategory + " used the category average"
+      fromCategory + " used the category average, " +
+      unscored + " matched but couldn't be scored"
     );
-
-    if (results.length === 0 && page === 1) {
-      return getOfflineUSBrandMatches(query);
-    }
 
     return {
       products: results,
       hasMore: items.length === PAGE_SIZE,
-      source: "off"
+      source: "off",
+      unscored
     };
   } catch (e) {
     console.warn("OFF search failed:", e);
@@ -754,8 +778,8 @@ async function fetchUSDBrandedProducts(query, page = 1) {
       });
     }
 
-    if (candidates.length === 0 && page === 1) {
-      return page === 1 ? getOfflineUSBrandMatches(query) : { products: [], hasMore: false, source: "usda" };
+    if (candidates.length === 0) {
+      return { products: [], hasMore: false, source: "usda" };
     }
 
     candidates.sort((a, b) => Number(b.isBrandMatch) - Number(a.isBrandMatch));
@@ -799,7 +823,9 @@ async function fetchBrandProducts(query, page = 1) {
   if (off.source === "off" && off.products.length > 0) return off;
 
   console.log("Open Food Facts gave nothing usable, trying USDA...");
-  return await fetchUSDBrandedProducts(query, page);
+  const usda = await fetchUSDBrandedProducts(query, page);
+  usda.unscored = off.unscored || 0;
+  return usda;
 }
 
 // ─── How well a product matches the search (for "Sort by: Relevance") ───
@@ -895,6 +921,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const SHOW_AT_ONCE = 10;      // how many brand cards to show before "Show more"
     let visibleCount = SHOW_AT_ONCE;
     let sortMode = "relevance";   // or "score"
+    let unscoredCount = 0;        // products found but without enough data to score
 
     const renderBrandsPanel = () => {
       const brandSection = document.getElementById("brand-results-section");
@@ -902,10 +929,11 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!brandSection) return;
 
       if (allBrandMatches.length === 0) {
-        brandSection.innerHTML =
-          '<p style="text-align:center; opacity:0.75;">No US branded products found for "' +
-          escapeHTML(currentQuery) +
-          '".</p>';
+        brandSection.innerHTML = unscoredCount > 0
+          ? "<p>Found " + unscoredCount + " US product" + (unscoredCount === 1 ? "" : "s") +
+            ' matching "' + escapeHTML(currentQuery) +
+            '", but none have enough ingredient or category information to score yet.</p>'
+          : '<p>No US branded products found for "' + escapeHTML(currentQuery) + '".</p>';
         return;
       }
 
@@ -990,8 +1018,10 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     };
 
-    const runSearch = async () => {
-      const query = (searchBox ? searchBox.value : "").trim().toLowerCase();
+    // queryOverride and originalQuery are only used when we retry a shorter search
+    const runSearch = async (queryOverride, originalQuery) => {
+      const typed = typeof queryOverride === "string" ? queryOverride : (searchBox ? searchBox.value : "");
+      const query = typed.trim().toLowerCase().replace(/\s+/g, " ");
       activeSearchId += 1;
       const currentId = activeSearchId;
 
@@ -1001,6 +1031,7 @@ document.addEventListener("DOMContentLoaded", () => {
       brandKeys = new Set();
       hasMoreBrands = false;
       visibleCount = SHOW_AT_ONCE;
+      unscoredCount = 0;
 
       if (!query) {
         resultsContainer.innerHTML = "<p>Type a food or a brand, for example milk or Oreo.</p>";
@@ -1037,13 +1068,20 @@ document.addEventListener("DOMContentLoaded", () => {
         categoriesHTML = "<p>No foods match that search. Try a simpler word such as cheese or bread.</p>";
       }
 
+      // Say so when these are results for a shorter version of the search
+      const retryNoteHTML = originalQuery
+        ? '<p class="results-note">No results for "' + escapeHTML(originalQuery) +
+          '". Showing results for "' + escapeHTML(query) + '".</p>'
+        : "";
+
       resultsContainer.innerHTML =
+        retryNoteHTML +
         '<div id="categories-panel" class="tab-panel">' + categoriesHTML + "</div>" +
         '<div id="brand-results-section" class="tab-panel"><div class="brand-loading">Searching brands...</div></div>';
 
       setActiveTab(localMatches.length > 0 ? "categories" : "brands");
 
-      const { products: brandMatches, hasMore } = await fetchBrandProducts(query, 1);
+      const { products: brandMatches, hasMore, unscored } = await fetchBrandProducts(query, 1);
       if (currentId !== activeSearchId) return;
 
       for (const item of brandMatches) {
@@ -1055,6 +1093,18 @@ document.addEventListener("DOMContentLoaded", () => {
       }
 
       hasMoreBrands = hasMore;
+      unscoredCount = unscored || 0;
+
+      // Nothing at all, and nothing that merely lacked data? Try a shorter search:
+      // "sweet soy sauce" -> "soy sauce" -> "sauce" (at most two shorter tries)
+      const words = query.split(" ");
+      const triesLeft = 2 - (originalQuery ? originalQuery.split(" ").length - words.length : 0);
+      if (localMatches.length === 0 && allBrandMatches.length === 0 && unscoredCount === 0 &&
+          words.length > 1 && triesLeft > 0) {
+        runSearch(words.slice(1).join(" "), originalQuery || query);
+        return;
+      }
+
       renderBrandsPanel();
     };
 
@@ -1223,7 +1273,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     if (searchBtn) {
-      searchBtn.addEventListener("click", runSearch);
+      searchBtn.addEventListener("click", () => runSearch());
     }
     if (searchBox) {
       searchBox.addEventListener("keydown", (e) => {
