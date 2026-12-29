@@ -34,7 +34,8 @@ const foodData = [
     "category": "Barley (Beer)",
     "name": "Barley (Beer)",
     "keywords": [
-      "barley (beer)"
+      "beer",
+      "barley"
     ],
     "ghg": 1.0823,
     "land_use": 0.6244,
@@ -51,10 +52,11 @@ const foodData = [
       "lentil",
       "bean",
       "chickpea",
-      "pea",
       "legume",
       "dal",
-      "hummus"
+      "hummus",
+      "black beans",
+      "kidney beans"
     ],
     "ghg": 1.3533,
     "land_use": 8.8446,
@@ -90,7 +92,8 @@ const foodData = [
       "beef",
       "steak",
       "mince",
-      "burger"
+      "burger",
+      "ground beef"
     ],
     "ghg": 46.2355,
     "land_use": 81.5291,
@@ -104,7 +107,8 @@ const foodData = [
     "category": "Beet Sugar",
     "name": "Beet Sugar",
     "keywords": [
-      "beet sugar"
+      "beet sugar",
+      "sugar"
     ],
     "ghg": 1.9493,
     "land_use": 1.9843,
@@ -143,7 +147,9 @@ const foodData = [
       "wheat",
       "noodles",
       "spaghetti",
-      "cereal",
+      "macaroni",
+      "bagel",
+      "cracker",
       "rye"
     ],
     "ghg": 1.2137,
@@ -176,7 +182,8 @@ const foodData = [
     "category": "Cane Sugar",
     "name": "Cane Sugar",
     "keywords": [
-      "cane sugar"
+      "cane sugar",
+      "sugar"
     ],
     "ghg": 1.9323,
     "land_use": 2.0036,
@@ -262,9 +269,8 @@ const foodData = [
     "keywords": [
       "coffee",
       "espresso",
-      "latte",
-      "cappuccino",
-      "instant coffee"
+      "instant coffee",
+      "coffee beans"
     ],
     "ghg": 22.3017,
     "land_use": 17.26,
@@ -282,7 +288,11 @@ const foodData = [
       "maize",
       "polenta",
       "cornmeal",
-      "sweetcorn"
+      "sweetcorn",
+      "popcorn",
+      "tortilla chips",
+      "corn chips",
+      "corn tortilla"
     ],
     "ghg": 1.064,
     "land_use": 2.3262,
@@ -367,6 +377,7 @@ const foodData = [
       "cow milk",
       "dairy milk",
       "whole milk",
+      "skim milk",
       "semi skimmed",
       "skimmed milk"
     ],
@@ -388,7 +399,9 @@ const foodData = [
       "pistachio",
       "hazelnut",
       "pecan",
-      "nut"
+      "macadamia",
+      "nut",
+      "almond flour"
     ],
     "ghg": 2.1584,
     "land_use": 14.1184,
@@ -400,13 +413,13 @@ const foodData = [
   },
   {
     "category": "Oatmeal",
-    "name": "Oat Milk / Oats",
+    "name": "Oats",
     "keywords": [
-      "oat milk",
       "oats",
+      "oat",
       "oatmeal",
       "porridge",
-      "milk"
+      "rolled oats"
     ],
     "ghg": 1.836,
     "land_use": 5.315,
@@ -422,7 +435,8 @@ const foodData = [
     "keywords": [
       "olive oil",
       "extra virgin",
-      "olives"
+      "olives",
+      "oil"
     ],
     "ghg": 4.6307,
     "land_use": 17.4286,
@@ -475,13 +489,16 @@ const foodData = [
     "keywords": [
       "mushroom",
       "pepper",
+      "bell pepper",
+      "zucchini",
       "courgette",
       "cucumber",
       "spinach",
       "lettuce",
       "asparagus",
       "celery",
-      "corn"
+      "eggplant",
+      "green beans"
     ],
     "ghg": 1.9465,
     "land_use": 0.6913,
@@ -495,7 +512,8 @@ const foodData = [
     "category": "Palm Oil",
     "name": "Palm Oil",
     "keywords": [
-      "palm oil"
+      "palm oil",
+      "oil"
     ],
     "ghg": 4.61,
     "land_use": 2.794,
@@ -560,6 +578,8 @@ const foodData = [
       "potato",
       "potatoes",
       "chips",
+      "fries",
+      "french fries",
       "mashed potato"
     ],
     "ghg": 0.3966,
@@ -576,7 +596,8 @@ const foodData = [
     "keywords": [
       "rapeseed oil",
       "canola oil",
-      "vegetable oil"
+      "vegetable oil",
+      "oil"
     ],
     "ghg": 4.1982,
     "land_use": 12.3108,
@@ -611,6 +632,7 @@ const foodData = [
       "carrot",
       "parsnip",
       "turnip",
+      "beet",
       "beetroot",
       "radish"
     ],
@@ -660,7 +682,8 @@ const foodData = [
     "category": "Soybean Oil",
     "name": "Soybean Oil",
     "keywords": [
-      "soybean oil"
+      "soybean oil",
+      "oil"
     ],
     "ghg": 5.9054,
     "land_use": 13.4569,
@@ -675,7 +698,8 @@ const foodData = [
     "name": "Sunflower Oil",
     "keywords": [
       "sunflower oil",
-      "sunflower seeds"
+      "sunflower seeds",
+      "oil"
     ],
     "ghg": 3.4204,
     "land_use": 15.6062,
@@ -725,6 +749,7 @@ const foodData = [
       "red wine",
       "white wine",
       "rose",
+      "rosé",
       "champagne"
     ],
     "ghg": 1.6516,

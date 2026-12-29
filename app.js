@@ -43,38 +43,151 @@ const METRIC_CONFIG = {
   }
 };
 
+// ─── Matching words (whole words only) ──────────────────────────────────
+// "ham" must not match "graham" or "champagne", so text is split into words.
+function toWords(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+}
+
+// "bean"/"beans", "dish"/"dishes" and "berry"/"berries" count as the same word
+function sameWord(a, b) {
+  if (a === b || a === b + "s" || b === a + "s" || a === b + "es" || b === a + "es") return true;
+  if (a.endsWith("ies") && a.slice(0, -3) + "y" === b) return true;
+  if (b.endsWith("ies") && b.slice(0, -3) + "y" === a) return true;
+  return false;
+}
+
+// Does this list of words contain the whole phrase? e.g. "soy sauce" in "kikkoman soy sauce"
+function hasPhrase(words, phrase) {
+  const p = toWords(phrase);
+  if (p.length === 0) return false;
+  for (let i = 0; i + p.length <= words.length; i++) {
+    if (p.every((w, j) => sameWord(words[i + j], w))) return true;
+  }
+  return false;
+}
+
+// ─── Which food a branded product counts as (category average) ─────────
+// Checked from top to bottom; the first rule that matches wins.
+// "not" lists stop wrong matches (turkey bacon is not pork, almond milk is not milk).
+// target: null means "don't guess": the product is left without a category.
 const CATEGORY_MAP = [
-  { match: ["dark chocolate", "cocoa", "cacao"], target: "dark chocolate" },
-  { match: ["beef", "steak", "burger", "veal"], target: "beef (beef herd)" },
-  { match: ["lamb", "mutton"], target: "lamb & mutton" },
-  { match: ["pork", "bacon", "ham", "sausage"], target: "pig meat" },
-  { match: ["chicken", "poultry", "turkey"], target: "poultry meat" },
-  { match: ["salmon", "tuna", "cod", "fish", "seafood"], target: "fish (farmed)" },
-  { match: ["shrimp", "prawn", "lobster", "crab"], target: "crustaceans (farmed)" },
-  { match: ["cheese", "cheddar", "mozzarella", "parmesan"], target: "cheese" },
-  { match: ["oat milk", "oat-milk", "oat drink", "oatly"], target: "oatmeal" },
-  { match: ["soy milk", "soymilk", "soy-milk", "soy drink"], target: "soy milk" },
-  { match: ["almond milk", "almond-milk", "almond drink", "almonds"], target: "nuts" },
-  { match: ["peanut butter", "almond butter", "nut butter"], target: "nuts" },
-  { match: ["milk", "cream", "butter", "dairy"], target: "milk" },
-  { match: ["egg", "eggs"], target: "eggs" },
-  { match: ["tofu", "tempeh", "edamame"], target: "tofu" },
-  { match: ["lentil", "chickpea", "bean", "hummus", "pulse"], target: "other pulses" },
-  { match: ["peanut", "nut", "walnut", "cashew", "pistachio"], target: "nuts" },
-  { match: ["rice", "risotto"], target: "rice" },
-  { match: ["oat", "granola", "muesli", "porridge"], target: "oatmeal" },
-  { match: ["bread", "pasta", "cereal", "wheat", "flour", "cracker"], target: "wheat & rye" },
-  { match: ["potato", "fries", "chips"], target: "potatoes" },
-  { match: ["tomato", "ketchup", "marinara"], target: "tomatoes" },
-  { match: ["apple"], target: "apples" },
-  { match: ["banana"], target: "bananas" },
-  { match: ["berry", "berries", "strawberry", "blueberry", "grape"], target: "berries & grapes" },
-  { match: ["orange", "lemon", "lime", "citrus"], target: "citrus fruit" },
-  { match: ["coffee", "espresso"], target: "coffee" },
-  { match: ["chocolate", "cocoa", "cacao"], target: "dark chocolate" },
-  { match: ["olive oil"], target: "olive oil" },
-  { match: ["soybean oil", "vegetable oil", "canola", "sunflower oil"], target: "rapeseed oil" }
+  // Meat alternatives first, so a plant-based burger is never scored as beef
+  { match: ["plant based", "veggie", "vegan", "meatless", "meat free", "meat analogue"], target: null },
+
+  { match: ["chicken", "turkey", "poultry"], target: "Chicken & Turkey" },
+  { match: ["shrimp", "prawn", "lobster", "crab", "crayfish"], not: ["imitation crab"], target: "Shrimp & Prawns" },
+  { match: ["salmon", "tuna", "cod", "fish", "tilapia", "trout", "seafood"], not: ["swedish fish"], target: "Farmed Fish" },
+  { match: ["beef", "steak", "burger", "veal"], not: ["salmon steak", "tuna steak", "cauliflower steak"], target: "Beef (beef herd)" },
+  { match: ["lamb", "mutton"], target: "Lamb & Mutton" },
+  { match: ["pork", "bacon", "ham", "sausage"], target: "Pork" },
+
+  // Grain foods before cheese and eggs: crackers, mac and cheese and egg noodles are mostly flour
+  { match: ["cracker", "pretzel", "bagel", "bread", "pasta", "spaghetti", "macaroni", "noodle", "wheat", "flour"],
+    not: ["rice noodle", "rice cracker", "almond flour", "coconut flour", "rice flour", "corn flour", "cassava flour", "chickpea flour"],
+    target: "Bread, Pasta & Wheat" },
+  { match: ["corn", "maize", "cornmeal", "polenta", "popcorn", "tortilla chips", "corn chips", "corn flakes"],
+    not: ["candy corn", "corn syrup"], target: "Corn / Maize" },
+  { match: ["potato", "fries", "chips", "crisps"],
+    not: ["sweet potato", "chocolate chip", "tortilla", "pita", "kale", "banana"], target: "Potatoes" },
+  { match: ["rice", "risotto"], target: "Rice" },
+  { match: ["oat", "oatmeal", "granola", "muesli", "porridge"], not: ["oat milk", "oat drink"], target: "Oats" },
+
+  { match: ["peanut", "groundnut"], target: "Peanuts" },
+  { match: ["almond", "walnut", "cashew", "pistachio", "pecan", "hazelnut", "macadamia", "nuts", "nut butter"],
+    not: ["almond milk", "almondmilk", "cashew milk", "almond drink", "hazelnut spread"], target: "Nuts" },
+  { match: ["soy milk", "soymilk", "soya milk", "soy drink"], target: "Soy Milk" },
+  { match: ["tofu", "tempeh", "edamame"], target: "Tofu" },
+  { match: ["lentil", "chickpea", "hummus", "bean", "pulse", "legume"],
+    not: ["green bean", "string bean", "coffee", "jelly", "vanilla", "cocoa", "soybean"], target: "Beans & Lentils" },
+
+  { match: ["cheese", "cheddar", "mozzarella", "parmesan", "brie", "feta", "gouda"], target: "Cheese" },
+  { match: ["egg"], not: ["egg free"], target: "Eggs" },
+  // Plain milk only. Butter, cream and ice cream are concentrated, so they get no category.
+  { match: ["milk"],
+    not: ["almond", "oat", "coconut", "rice", "cashew", "soy", "soya", "plant", "condensed", "evaporated",
+          "powder", "powdered", "milk chocolate"], target: "Milk (Cow's)" },
+  { match: ["dark chocolate", "cocoa", "cacao", "chocolate"],
+    not: ["milk chocolate", "white chocolate", "hot chocolate", "chocolate milk", "chocolate chip", "cookie", "spread"],
+    target: "Dark Chocolate" },
+
+  { match: ["tomato", "ketchup", "marinara", "salsa"], target: "Tomatoes" },
+  { match: ["apple"], not: ["juice"], target: "Apples" },
+  { match: ["banana"], not: ["juice"], target: "Bananas" },
+  { match: ["berry", "strawberry", "blueberry", "raspberry", "grape"], not: ["juice", "jam", "jelly"], target: "Berries & Grapes" },
+  { match: ["orange", "lemon", "lime", "citrus", "grapefruit", "mandarin", "clementine"], not: ["juice"], target: "Citrus Fruit" },
+  { match: ["broccoli", "cauliflower", "cabbage", "kale", "brussels sprouts"], not: ["chips"], target: "Broccoli & Cabbage" },
+  { match: ["carrot", "beet", "radish", "turnip", "parsnip"], not: ["beet sugar"], target: "Root Vegetables" },
+  { match: ["onion", "leek", "shallot", "scallion"], not: ["onion rings"], target: "Onions & Leeks" },
+  { match: ["coffee", "espresso"], not: ["creamer"], target: "Coffee" },
+
+  { match: ["olive oil"], target: "Olive Oil" },
+  { match: ["palm oil"], target: "Palm Oil" },
+  { match: ["sunflower oil"], target: "Sunflower Oil" },
+  { match: ["soybean oil"], target: "Soybean Oil" },
+  { match: ["canola", "rapeseed oil", "vegetable oil"], target: "Rapeseed / Canola Oil" },
+  { match: ["wine"], not: ["vinegar"], target: "Wine" },
+  { match: ["beer"], target: "Barley (Beer)" }
 ];
+
+// ─── Words that stop a food matching a search ───────────────────────────
+// e.g. searching "almond milk" should not show cow's milk.
+// A food still matches if the search contains one of its two-word keywords ("soy milk").
+const FOOD_EXCLUDES = {
+  "Milk (Cow's)": ["almond milk", "oat milk", "coconut milk", "rice milk", "cashew milk", "soy milk", "soya milk",
+                   "plant milk", "milk chocolate", "condensed milk", "evaporated milk", "milk powder", "powdered milk"],
+  "Soy Milk": ["almond milk", "oat milk", "coconut milk", "rice milk", "cashew milk", "cow milk", "whole milk",
+               "skim milk", "dairy milk", "chocolate milk", "milk chocolate", "condensed milk", "evaporated milk"],
+  "Dark Chocolate": ["milk chocolate", "white chocolate", "hot chocolate", "chocolate milk"],
+  "Beef (beef herd)": ["veggie", "vegan", "plant based", "meatless", "turkey burger", "chicken burger",
+                       "salmon steak", "tuna steak", "cauliflower steak", "mince pie"],
+  "Beef (dairy herd)": ["veggie", "vegan", "plant based", "meatless", "turkey burger", "chicken burger",
+                        "salmon steak", "tuna steak", "cauliflower steak", "mince pie"],
+  "Pork": ["veggie", "vegan", "plant based", "turkey bacon", "turkey ham", "chicken sausage", "turkey sausage"],
+  "Chicken & Turkey": ["veggie", "vegan", "plant based"],
+  "Potatoes": ["sweet potato", "tortilla chip", "chocolate chip", "pita chip", "kale chip", "banana chip"],
+  "Bread, Pasta & Wheat": ["rice noodle", "almond flour", "coconut flour", "rice flour", "corn flour",
+                           "cassava flour", "chickpea flour", "oat flour"],
+  "Beans & Lentils": ["green bean", "string bean", "coffee bean", "jelly bean", "vanilla bean", "cocoa bean"],
+  "Eggs": ["egg noodle", "egg roll", "egg free"],
+  "Cheese": ["mac and cheese", "macaroni"],
+  "Citrus Fruit": ["juice"],
+  "Apples": ["juice"],
+  "Berries & Grapes": ["juice", "jam", "jelly"],
+  "Bananas": ["banana bread"],
+  "Other Vegetables": ["black pepper"],
+  "Nuts": ["almond milk", "almondmilk", "cashew milk", "coconut"]
+};
+
+// Which foods match a search (used for the "Food categories" tab)
+function categorySearch(query) {
+  const words = toWords(query);
+
+  // If the search contains a specific two-word keyword ("olive oil", "peanut butter"),
+  // show only the foods that have it, not every food that shares one word ("oil").
+  const specific = foodData.filter((food) =>
+    (food.keywords || []).concat(food.name).some((t) => toWords(t).length >= 2 && hasPhrase(words, t))
+  );
+  if (specific.length > 0) return specific;
+
+  return foodData.filter((food) => {
+    const terms = [food.name].concat(food.keywords || []);
+    if (!terms.some((t) => hasPhrase(words, t))) return false;
+
+    // A two-word keyword in the search ("soy milk") always counts
+    const strong = terms.some((t) => toWords(t).length >= 2 && hasPhrase(words, t));
+    if (strong) return true;
+
+    const excludes = FOOD_EXCLUDES[food.name] || [];
+    return !excludes.some((e) => hasPhrase(words, e));
+  });
+}
 
 // Which data.js food each Open Food Facts ingredient counts as.
 // Keys are OFF ingredient ids; values are names exactly as they appear in data.js.
@@ -96,8 +209,8 @@ const INGREDIENT_MAP = {
   "en:cocoa":                     "Dark Chocolate",
   "en:high-fructose-corn-syrup":  "Corn / Maize",
   "en:corn-syrup":                "Corn / Maize",
-  "en:oat":                       "Oat Milk / Oats",
-  "en:oat-flakes":                "Oat Milk / Oats",
+  "en:oat":                       "Oats",
+  "en:oat-flakes":                "Oats",
   "en:rice":                      "Rice",
   "en:milk":                      "Milk (Cow's)",
   "en:skimmed-milk":              "Milk (Cow's)",
@@ -123,6 +236,8 @@ const INGREDIENT_MAP = {
   "en:almond":                    "Nuts",
   "en:almond-flour":              "Nuts",
   "en:pecan-nut":                 "Nuts",
+  "en:hazelnut":                  "Nuts",
+  "en:hazelnuts":                 "Nuts",
   "en:nut":                       "Nuts",
   "en:cashew-nut-paste":          "Nuts",
   "en:tapioca":                   "Cassava",
@@ -260,16 +375,10 @@ function impactFromIngredients(ingredients) {
 }
 
 const OFFLINE_US_BRANDS = [
-  { name: "Chobani Nonfat Greek Yogurt", brand: "Chobani", keywords: ["yogurt", "greek yogurt", "dairy", "chobani"] },
-  { name: "Fage Total 0% Greek Yogurt", brand: "Fage", keywords: ["yogurt", "greek yogurt", "dairy", "fage"] },
-  { name: "Oikos Triple Zero Greek Yogurt", brand: "Oikos", keywords: ["yogurt", "greek yogurt", "dairy", "oikos"] },
-  { name: "Yoplait Original Strawberry Yogurt", brand: "Yoplait", keywords: ["yogurt", "dairy", "yoplait"] },
   { name: "Horizon Organic Whole Milk", brand: "Horizon Organic", keywords: ["milk", "dairy", "horizon"] },
   { name: "Organic Valley 2% Milk", brand: "Organic Valley", keywords: ["milk", "dairy", "organic valley"] },
   { name: "Fairlife Ultra-Filtered Milk", brand: "Fairlife", keywords: ["milk", "dairy", "fairlife"] },
-  { name: "Oatly Oatmilk Original", brand: "Oatly", keywords: ["oat milk", "milk", "oat", "oatly"] },
   { name: "Silk Unsweetened Soymilk", brand: "Silk", keywords: ["soy milk", "milk", "soy", "silk"] },
-  { name: "Califia Farms Almondmilk", brand: "Califia Farms", keywords: ["almond milk", "milk", "almond", "califia"] },
   { name: "Tillamook Sharp Cheddar Cheese", brand: "Tillamook", keywords: ["cheese", "cheddar", "dairy", "tillamook"] },
   { name: "Sargento Shredded Mozzarella", brand: "Sargento", keywords: ["cheese", "mozzarella", "dairy", "sargento"] },
   { name: "Vital Farms Pasture-Raised Eggs", brand: "Vital Farms", keywords: ["egg", "eggs", "vital farms"] },
@@ -351,22 +460,17 @@ function escapeHTML(str) {
 function findBaselineForProduct(product) {
   if (typeof foodData === "undefined" || !foodData.length) return null;
 
-  const tags = (product.categories_tags || []).join(" ").toLowerCase();
-  const nameText = ((product.product_name || "") + " " + (product.brands || "")).toLowerCase();
-  const combined = nameText + " " + tags;
+  // The product's name and store categories (not the brand: "Chips Ahoy" isn't potato chips)
+  const words = toWords([product.product_name || ""].concat(product.categories_tags || []).join(" "));
 
   for (const rule of CATEGORY_MAP) {
-    if (rule.match.some((kw) => combined.includes(kw))) {
-      const found = foodData.find((f) => f.name.toLowerCase().includes(rule.target) || f.category.toLowerCase().includes(rule.target));
-      if (found) return found;
+    const matches = rule.match.some((m) => hasPhrase(words, m));
+    const blocked = (rule.not || []).some((n) => hasPhrase(words, n));
+    if (matches && !blocked) {
+      if (!rule.target) return null; // e.g. plant-based meat: don't guess
+      return foodData.find((f) => f.name === rule.target) || null;
     }
   }
-
-  for (const food of foodData) {
-    const fname = food.name.toLowerCase();
-    if (combined.includes(fname)) return food;
-  }
-
   return null;
 }
 
@@ -426,15 +530,21 @@ function buildCardHTML(item) {
       escapeHTML(item.baselineName) + '</div>';
   }
 
-  // 1. Core categories get NO image at all.
-  // 2. Specific brands try Brandfetch. If it fails (onerror), it hides completely instead of showing a broken box.
+  // Food categories get no picture. Brands try a logo from Brandfetch, guessed from a
+  // one-word brand name (e.g. "Oreo" -> oreo.com). Anything else, or a logo that fails
+  // to load, shows the Honeybee bee instead.
+  const isBrandItem = item.brand && item.brand !== "Core Food Category";
   let thumbHTML = "";
-  if (item.brand && item.brand !== "Core Food Category") {
-    const cleanBrandQuery = encodeURIComponent(item.brand.replace(/['’]/g, ""));
-    thumbHTML = '<img class="product-thumb" src="https://cdn.brandfetch.io/' + cleanBrandQuery + '.com/w/400/h/400" onerror="this.style.display=\'none\'" alt="" loading="lazy" style="width: 48px; height: 48px; min-width: 48px; object-fit: contain; border-radius: 8px; margin-right: 15px; background: #fff; padding: 2px;" />';
+  if (isBrandItem) {
+    const plainBrand = item.brand.replace(" (Offline Snapshot)", "");
+    const domain = plainBrand.toLowerCase().replace(/['’]/g, "");
+    const canGuess = /^[a-z0-9-]+$/.test(domain) && plainBrand !== "US Brand";
+    const logoURL = canGuess ? "https://cdn.brandfetch.io/" + domain + ".com/w/96/h/96" : "bee.svg";
+    thumbHTML =
+      '<img class="product-thumb" src="' + logoURL + '" alt="" width="40" height="40" loading="lazy" ' +
+      'onerror="this.onerror=null; this.src=\'bee.svg\'" />';
   }
 
-  const isBrandItem = item.brand && item.brand !== "Core Food Category";
   const displayName = isBrandItem ? tidyName(item.name, item.brand) : item.name;
   const displayBrand = isBrandItem ? tidyName(item.brand.replace(" (Offline Snapshot)", ""), "") : "";
 
@@ -1032,13 +1142,7 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      const localMatches = foodData
-        .filter(
-          (item) =>
-            item.name.toLowerCase().includes(query) ||
-            item.category.toLowerCase().includes(query) ||
-            (item.keywords && item.keywords.some((kw) => kw.toLowerCase().includes(query)))
-        )
+      const localMatches = categorySearch(query)
         .map((food) => ({
           ...food,
           brand: "Core Food Category",
@@ -1070,9 +1174,13 @@ document.addEventListener("DOMContentLoaded", () => {
       resultsContainer.innerHTML =
         retryNoteHTML +
         '<div id="categories-panel" class="tab-panel">' + categoriesHTML + "</div>" +
-        '<div id="brand-results-section" class="tab-panel"><div class="brand-loading">Searching brands...</div></div>';
+        '<div id="brand-results-section" class="tab-panel">' +
+          '<div class="result-card skeleton" aria-hidden="true"></div>'.repeat(3) +
+          '<p class="visually-hidden">Searching brands</p>' +
+        "</div>";
 
-      setActiveTab(localMatches.length > 0 ? "categories" : "brands");
+      // Brands first; the food averages are one tap away
+      setActiveTab("brands");
 
       const { products: brandMatches, hasMore, unscored } = await fetchBrandProducts(query, 1);
       if (currentId !== activeSearchId) return;
@@ -1087,6 +1195,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
       hasMoreBrands = hasMore;
       unscoredCount = unscored || 0;
+
+      // No brands at all, but there are food averages: show those instead
+      if (allBrandMatches.length === 0 && unscoredCount === 0 && localMatches.length > 0) {
+        setActiveTab("categories");
+      }
 
       // Nothing at all, and nothing that merely lacked data? Try a shorter search:
       // "sweet soy sauce" -> "soy sauce" -> "sauce" (at most two shorter tries)

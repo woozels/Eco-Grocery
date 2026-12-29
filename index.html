@@ -5,13 +5,14 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Honeybee</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="icon" href="bee.svg" type="image/svg+xml" />
     <script src="nav.js"></script>
   </head>
   <body>
     <div id="nav-container"></div>
     <header>
       <h1>Honeybee</h1>
-      <p>Search a food to see its environmental impact!</p>
+      <p>Search a food to see its environmental impact per kilogram.</p>
     </header>
     <main>
       <div id="search-area">
@@ -28,8 +29,8 @@
         </div>
       </form>
       <div id="results-tabs" class="tabs-bar" style="display: none;">
-        <button id="tab-categories" class="tab-btn active" type="button">Food categories</button>
-        <button id="tab-brands" class="tab-btn" type="button">Brands</button>
+        <button id="tab-brands" class="tab-btn active" type="button">Brands</button>
+        <button id="tab-categories" class="tab-btn" type="button">Food categories</button>
       </div>
       <div id="results" aria-live="polite"></div>
     </main>
