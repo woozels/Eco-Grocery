@@ -11,11 +11,111 @@
   <body>
     <div id="nav-container"></div>
     <header>
-      <h1>About</h1>
-      <p>How Honeybee works and where its numbers come from.</p>
+      <h1>About Honeybee</h1>
+      <p>How the scores are calculated and where the numbers come from.</p>
     </header>
-    <main>
-      <p>About page coming soon.</p>
+
+    <main class="prose">
+      <p>
+        Hi! My name is Beatrice Kronby, I’m a high school student in NYC and welcome to my project Honeybee!
+        The goal of this website is to allow people to take the environmental impact of grocery store items
+        into account when shopping. While it is very easy to see nutritional information on a package such as
+        calorie count or protein content of the foods, there isn’t really an easy way to see and make choices
+        based on environmental impact. Hopefully this website can help with that! Here is a little guide to
+        understanding the calculations behind the eco-scores and what they actually mean.
+      </p>
+
+      <h2>Understanding the scores</h2>
+      <p>
+        Each product is given an overall eco-score out of 100, with higher scores corresponding to lower
+        environmental impact and vice versa. All scores are calculated based on their impact per kilogram of
+        food. The little (i) icon in the corner of each score shows the details and specifics of it.
+      </p>
+
+      <h2>How the scores are calculated</h2>
+      <p>
+        The overall eco-score is calculated for each product in about five steps, depending on whether there is
+        a publicly accessible ingredients list.
+      </p>
+
+      <h3>If the product has an ingredients list</h3>
+      <ol>
+        <li>
+          The algorithm looks at the ingredients list for the product on Open Food Facts and estimates their
+          percentages, leaving out ingredients with very low estimated percentages because they don’t affect
+          the environmental impact.
+        </li>
+        <li>
+          It then matches each ingredient to one of 43 foods (such as grains) from a study by Poore and
+          Nemecek (2018) that measured the environmental impact of foods around the world.
+        </li>
+        <li>
+          The weighted average of each of the five measures (carbon emissions, eutrophication, water scarcity,
+          land use and acidification) is found by multiplying each ingredient’s impact by its share of the
+          recipe, and adding up those results. This method is based on Clark et al. (2022).
+        </li>
+        <li>
+          Each measure is turned into a subscore out of 100. By looking at the spread of the data and Our World
+          in Data graphs, I set a low and a high threshold for each measure. CO<sub>2</sub>e emissions, for
+          example, have a low threshold of 3 kg and a high threshold of 15 kg. An equation then turns the
+          product’s value into a score so that a product at the low threshold scores 80 and one at the high
+          threshold scores 20.
+        </li>
+        <li>
+          Once the equation gets the five subscores, the algorithm combines them into one large score using
+          the following weights, based on the EU’s Environmental Footprint scheme: carbon 40%, eutrophication
+          18%, water scarcity 16%, land use 15%, acidification 11%.
+        </li>
+      </ol>
+
+      <h3>If the product has no usable ingredients list</h3>
+      <p>
+        It gets the average score for its type of food instead. The (i) shows which method was used, each
+        measure’s value per kilogram, and whether it is Low, Medium or High compared with my thresholds.
+      </p>
+
+      <h2>Contact</h2>
+      <p>
+        If you have any questions or feedback, you can contact me at
+        <a href="mailto:beatricekronby@gmail.com">beatricekronby@gmail.com</a>.
+      </p>
+
+      <h2>Sources</h2>
+      <ul class="sources">
+        <li>
+          Poore, J., &amp; Nemecek, T. (2018). Reducing food’s environmental impacts through producers and
+          consumers. <cite>Science, 360</cite>(6392), 987–992.
+          <a href="https://doi.org/10.1126/science.aaq0216">https://doi.org/10.1126/science.aaq0216</a>
+        </li>
+        <li>
+          Clark, M., Springmann, M., Rayner, M., Scarborough, P., Hill, J., Tilman, D., Macdiarmid, J. I.,
+          Fanzo, J., Bandy, L., &amp; Harrington, R. A. (2022). Estimating the environmental impacts of 57,000
+          food products. <cite>PNAS, 119</cite>(33).
+          <a href="https://doi.org/10.1073/pnas.2120584119">https://doi.org/10.1073/pnas.2120584119</a>
+        </li>
+        <li>
+          Cerutti, A. K., Pant, R., &amp; Sala, S. (2018). <cite>Development of a weighting approach for the
+          Environmental Footprint.</cite> Publications Office of the European Union.
+          <a href="https://data.europa.eu/doi/10.2760/945290">https://data.europa.eu/doi/10.2760/945290</a>
+        </li>
+        <li>
+          Open Food Facts. (2026). <cite>Open Food Facts Database</cite> [Data set]. Available under the Open
+          Database License.
+          <a href="https://world.openfoodfacts.org/data">https://world.openfoodfacts.org/data</a>
+        </li>
+        <li>
+          U.S. Department of Agriculture, Agricultural Research Service. <cite>FoodData Central: USDA Global
+          Branded Food Products Database.</cite>
+          <a href="https://fdc.nal.usda.gov">https://fdc.nal.usda.gov</a>
+        </li>
+        <li>
+          Our World in Data charts used to look at the data:
+          <a href="https://ourworldindata.org/grapher/ghg-per-kg-poore">greenhouse gas emissions per kg</a>,
+          <a href="https://ourworldindata.org/grapher/land-use-per-kg-poore">land use per kg</a>,
+          <a href="https://ourworldindata.org/grapher/food-footprints?view_type=commodity&amp;impact=water_scarcity&amp;unit=per_kg&amp;by_stage=combined">water scarcity per kg</a>,
+          <a href="https://ourworldindata.org/grapher/eutrophying-emissions-per-kg-poore">eutrophying emissions per kg</a>.
+        </li>
+      </ul>
     </main>
   </body>
 </html>
